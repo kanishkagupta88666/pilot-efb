@@ -11,7 +11,9 @@ import {
   type ApiClientError,
 } from "../api/client";
 import type { BlockChange, NodeChangesResponse, PdfOutlineResponse } from "../types/api";
+import { savedPdf } from "../offline/offlineStore";
 import { locateText, type PlacedBox, type TextRun } from "../utils/pdfLocate";
+import { findInPdf, nextZoom, type PdfFindHit, ZOOM_MAX, ZOOM_MIN } from "./pdfControls";
 import {
   BlockChangePanel,
   RemovedChangePanel,
@@ -33,14 +35,26 @@ const MAX_PAGES = 8;
  * body text runs from 9.2% to 91%.
  */
 const PAGE_MARGIN = 0.06;
+/** Pages shown after a page jump. */
+const JUMP_PAGES = 3;
 const documents = new Map<string, Promise<PDFDocumentProxy>>();
 
-function loadDocument(url: string): Promise<PDFDocumentProxy> {
-  let pending = documents.get(url);
+/** The copy saved on the iPad when there is one, else the server's. */
+async function openDocument(docId: string, revision: number): Promise<PDFDocumentProxy> {
+  const saved = await savedPdf(docId, revision);
+  if (saved) {
+    return pdfjs.getDocument({ data: new Uint8Array(await saved.arrayBuffer()) }).promise;
+  }
+  return pdfjs.getDocument({ url: pdfFileUrl(docId, revision), httpHeaders: authHeaders() }).promise;
+}
+
+function loadDocument(docId: string, revision: number): Promise<PDFDocumentProxy> {
+  const key = `${docId}@${revision}`;
+  let pending = documents.get(key);
   if (!pending) {
-    pending = pdfjs.getDocument({ url, httpHeaders: authHeaders() }).promise;
-    pending.catch(() => documents.delete(url));
-    documents.set(url, pending);
+    pending = openDocument(docId, revision);
+    pending.catch(() => documents.delete(key));
+    documents.set(key, pending);
   }
   return pending;
 }
@@ -83,6 +97,7 @@ function PdfPage({
   openKey,
   onToggle,
   onRuns,
+  highlight,
 }: {
   pdf: PDFDocumentProxy;
   pageNumber: number;
@@ -91,9 +106,12 @@ function PdfPage({
   openKey?: string;
   onToggle: (key: string) => void;
   onRuns: (page: number, runs: TextRun[]) => void;
+  /** Words found by "Find in PDF", marked on the page. */
+  highlight?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState<{ width: number; height: number }>();
+  const [allRuns, setAllRuns] = useState<TextRun[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -126,7 +144,7 @@ function PdfPage({
       // Running headers and footers sit in the top and bottom margins. They are
       // left out so a paragraph that crosses a page break reads as one text.
       const margin = viewport.height * PAGE_MARGIN;
-      const runs: TextRun[] = content.items
+      const placed: TextRun[] = content.items
         .filter((item): item is TextItem => "str" in item && item.str.trim() !== "")
         .map((item) => {
           const transformed = pdfjs.Util.transform(viewport.transform, item.transform);
@@ -139,11 +157,12 @@ function PdfPage({
             width: item.width * scale,
             height,
           };
-        })
-        .filter((run) => {
-          const baseline = run.top + run.height;
-          return baseline > margin && baseline < viewport.height - margin;
         });
+      setAllRuns(placed);
+      const runs = placed.filter((run) => {
+        const baseline = run.top + run.height;
+        return baseline > margin && baseline < viewport.height - margin;
+      });
       onRuns(pageNumber, runs);
     });
     return () => {
@@ -153,10 +172,20 @@ function PdfPage({
   }, [pdf, pageNumber, width, onRuns]);
 
   const open = markers.find(({ marker, first }) => first && marker.key === openKey && marker.panel)?.marker;
+  const needle = highlight?.trim().toLowerCase();
+  const found = needle ? allRuns.filter((run) => run.text.toLowerCase().includes(needle)) : [];
   return (
     <div className="pdf-page">
       <div className="pdf-page__sheet" style={size}>
         <canvas aria-label={`PDF page ${pageNumber}`} ref={canvasRef} style={size} />
+        {found.map((run, index) => (
+          <div
+            aria-hidden="true"
+            className="pdf-find-hit"
+            key={`find-${index}`}
+            style={{ left: run.left - 2, top: run.top - 2, width: run.width + 4, height: run.height + 4 }}
+          />
+        ))}
         {markers.map(({ marker, box, first }) => (
           <div
             className={`pdf-mark pdf-mark--${marker.tone}`}
@@ -219,6 +248,17 @@ export default function PdfPrintView({
   const [runsByPage, setRunsByPage] = useState<Record<number, TextRun[]>>({});
   const [openKey, setOpenKey] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  /** 1 = fit to width. */
+  const [zoom, setZoom] = useState(1);
+  /** A page the pilot jumped to; undefined shows the topic's own pages. */
+  const [jumpPage, setJumpPage] = useState<number>();
+  const [pageDraft, setPageDraft] = useState("");
+  const [findDraft, setFindDraft] = useState("");
+  const [find, setFind] = useState<
+    { status: "idle" } | { status: "searching"; term: string; done: number } | { status: "done"; term: string; hits: PdfFindHit[] }
+  >({ status: "idle" });
+  const pinch = useRef<{ distance: number; zoom: number } | undefined>(undefined);
+  const [pinchScale, setPinchScale] = useState(1);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -244,7 +284,7 @@ export default function PdfPrintView({
   useEffect(() => {
     let cancelled = false;
     setPdfError(undefined);
-    loadDocument(pdfFileUrl(docId, revision)).then(
+    loadDocument(docId, revision).then(
       (loaded) => !cancelled && setPdf(loaded),
       () => !cancelled && setPdfError("The PDF rendition could not be opened."),
     );
@@ -254,16 +294,90 @@ export default function PdfPrintView({
   }, [docId, revision]);
 
   const location = outline.status === "ready" ? outline.data.nodes[topicId] : undefined;
-  const pages = useMemo(() => {
+  const pageCount = pdf?.numPages ?? (outline.status === "ready" ? outline.data.pageCount : 0);
+  const topicPages = useMemo(() => {
     if (!location) return [];
     const last = Math.min(location.endPage, location.page + MAX_PAGES - 1);
     return Array.from({ length: last - location.page + 1 }, (_, index) => location.page + index);
   }, [location]);
+  const pages = useMemo(() => {
+    if (jumpPage === undefined) return topicPages;
+    const last = Math.min(pageCount || jumpPage, jumpPage + JUMP_PAGES - 1);
+    return Array.from({ length: last - jumpPage + 1 }, (_, index) => jumpPage + index);
+  }, [jumpPage, topicPages, pageCount]);
+  const renderWidth = Math.round(width * zoom);
+
+  useEffect(() => {
+    setJumpPage(undefined);
+  }, [topicId, revision]);
 
   useEffect(() => {
     setRunsByPage({});
     setOpenKey(undefined);
-  }, [topicId, revision, width]);
+  }, [topicId, revision, renderWidth, jumpPage]);
+
+  // Pinch to zoom on the iPad (two fingers), and on a trackpad (ctrl + wheel).
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const distance = (touches: TouchList) =>
+      Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+    const onStart = (event: TouchEvent) => {
+      if (event.touches.length === 2) pinch.current = { distance: distance(event.touches), zoom };
+    };
+    const onMove = (event: TouchEvent) => {
+      if (!pinch.current || event.touches.length !== 2) return;
+      event.preventDefault();
+      setPinchScale(distance(event.touches) / pinch.current.distance);
+    };
+    const onEnd = () => {
+      if (!pinch.current) return;
+      const start = pinch.current;
+      pinch.current = undefined;
+      setPinchScale((scale) => {
+        setZoom(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(start.zoom * scale * 20) / 20)));
+        return 1;
+      });
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      setZoom((value) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(value * (1 - event.deltaY / 200) * 20) / 20)));
+    };
+    element.addEventListener("touchstart", onStart, { passive: true });
+    element.addEventListener("touchmove", onMove, { passive: false });
+    element.addEventListener("touchend", onEnd);
+    element.addEventListener("touchcancel", onEnd);
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      element.removeEventListener("touchstart", onStart);
+      element.removeEventListener("touchmove", onMove);
+      element.removeEventListener("touchend", onEnd);
+      element.removeEventListener("touchcancel", onEnd);
+      element.removeEventListener("wheel", onWheel);
+    };
+  }, [zoom]);
+
+  const goToPage = (page: number) => {
+    if (!pageCount) return;
+    const clamped = Math.min(pageCount, Math.max(1, Math.round(page)));
+    setJumpPage(topicPages.includes(clamped) && clamped === topicPages[0] ? undefined : clamped);
+    containerRef.current?.scrollIntoView?.({ block: "start" });
+  };
+  const firstShown = pages[0];
+  const lastShown = pages[pages.length - 1];
+
+  const runFind = async (term: string) => {
+    if (!pdf || !term.trim()) {
+      setFind({ status: "idle" });
+      return;
+    }
+    setFind({ status: "searching", term, done: 0 });
+    const hits = await findInPdf(pdf, term, (done) =>
+      setFind((current) => (current.status === "searching" && current.term === term ? { ...current, done } : current)),
+    );
+    setFind((current) => (current.status === "searching" && current.term === term ? { status: "done", term, hits } : current));
+  };
 
   const onRuns = useMemo(
     () => (page: number, runs: TextRun[]) =>
@@ -272,9 +386,11 @@ export default function PdfPrintView({
   );
 
   const allRuns = useMemo(() => {
+    // Change bars belong to the topic's own pages, not a page jumped to.
+    if (jumpPage !== undefined) return undefined;
     if (!pages.length || pages.some((page) => !runsByPage[page])) return undefined;
     return pages.flatMap((page) => runsByPage[page]);
-  }, [pages, runsByPage]);
+  }, [pages, runsByPage, jumpPage]);
 
   const { markers, unplaced } = useMemo(() => {
     const placedMarkers: Marker[] = [];
@@ -433,10 +549,126 @@ export default function PdfPrintView({
         <p className="target-unavailable">This topic has no entry in the PDF outline.</p>
       )}
       {pdfError && <p className="target-unavailable" role="alert">{pdfError}</p>}
+      {pdf && (
+        <div aria-label="PDF controls" className="pdf-controls" role="toolbar">
+          <div className="pdf-controls__group">
+            <button
+              aria-label="Previous page"
+              disabled={!firstShown || firstShown <= 1}
+              onClick={() => goToPage((firstShown ?? 1) - 1)}
+              type="button"
+            >
+              ‹
+            </button>
+            <form
+              className="pdf-controls__page"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const page = Number(pageDraft);
+                if (Number.isFinite(page) && page >= 1) goToPage(page);
+                setPageDraft("");
+              }}
+            >
+              <label>
+                <span className="visually-hidden">Go to page</span>
+                <input
+                  inputMode="numeric"
+                  max={pageCount || undefined}
+                  min={1}
+                  onChange={(event) => setPageDraft(event.target.value)}
+                  placeholder={firstShown ? String(firstShown) : "Page"}
+                  type="number"
+                  value={pageDraft}
+                />
+              </label>
+              <span className="pdf-controls__of">of {pageCount}</span>
+              <button type="submit">Go</button>
+            </form>
+            <button
+              aria-label="Next page"
+              disabled={!lastShown || lastShown >= pageCount}
+              onClick={() => goToPage((jumpPage ?? lastShown ?? 0) + 1)}
+              type="button"
+            >
+              ›
+            </button>
+            {jumpPage !== undefined && location && (
+              <button onClick={() => setJumpPage(undefined)} type="button">
+                Back to topic
+              </button>
+            )}
+          </div>
+          <div className="pdf-controls__group">
+            <button aria-label="Zoom out" disabled={zoom <= ZOOM_MIN} onClick={() => setZoom((z) => nextZoom(z, -1))} type="button">
+              −
+            </button>
+            <span aria-live="polite" className="pdf-controls__zoom">{Math.round(zoom * pinchScale * 100)}%</span>
+            <button aria-label="Zoom in" disabled={zoom >= ZOOM_MAX} onClick={() => setZoom((z) => nextZoom(z, 1))} type="button">
+              +
+            </button>
+            <button disabled={zoom === 1} onClick={() => setZoom(1)} type="button">
+              Fit width
+            </button>
+          </div>
+          <form
+            className="pdf-controls__group pdf-controls__find"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void runFind(findDraft);
+            }}
+            role="search"
+          >
+            <label>
+              <span className="visually-hidden">Find in PDF</span>
+              <input
+                onChange={(event) => setFindDraft(event.target.value)}
+                placeholder="Find in PDF"
+                type="search"
+                value={findDraft}
+              />
+            </label>
+            <button type="submit">Find</button>
+          </form>
+        </div>
+      )}
+      {find.status === "searching" && (
+        <p className="pdf-find__status" role="status">
+          Searching the PDF… {find.done} of {pageCount} pages
+        </p>
+      )}
+      {find.status === "done" && (
+        <section aria-label="Find in PDF results" className="pdf-find">
+          <p role="status">
+            {find.hits.length
+              ? `“${find.term}” found on ${find.hits.length} page${find.hits.length === 1 ? "" : "s"}.`
+              : `“${find.term}” was not found in this PDF.`}{" "}
+            <button onClick={() => setFind({ status: "idle" })} type="button">
+              Clear
+            </button>
+          </p>
+          {find.hits.length > 0 && (
+            <ol>
+              {find.hits.slice(0, 50).map((hit) => (
+                <li key={hit.page}>
+                  <button onClick={() => goToPage(hit.page)} type="button">
+                    Page {hit.page}
+                  </button>{" "}
+                  <span>{hit.snippet}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      )}
+      <div
+        className="pdf-view__pages"
+        style={pinchScale !== 1 ? { transform: `scale(${pinchScale})`, transformOrigin: "top left" } : undefined}
+      >
       {pdf && width > 0 &&
         pages.map((page) => (
           <PdfPage
-            key={`${revision}-${page}-${width}`}
+            highlight={find.status === "done" && find.hits.some((hit) => hit.page === page) ? find.term : undefined}
+            key={`${revision}-${page}-${renderWidth}`}
             markers={markers.flatMap((marker) =>
               marker.boxes
                 .map((box, index) => ({ marker, box, first: index === 0 }))
@@ -447,9 +679,10 @@ export default function PdfPrintView({
             openKey={openKey}
             pageNumber={page}
             pdf={pdf}
-            width={width}
+            width={renderWidth}
           />
         ))}
+      </div>
       {unplaced.length > 0 && (
         <section aria-label="Changes not shown on the page" className="pdf-unplaced">
           <h3>Not shown on the page ({unplaced.length})</h3>
