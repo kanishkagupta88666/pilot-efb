@@ -22,6 +22,17 @@ class DemoAccount:
     def get_username(self):
         return self.id
 
+    # Django-style permission checks, so the write permissions in
+    # documents/permissions.py work with these accounts too. Only an admin
+    # holds model permissions; pilots and management hold none, which is
+    # enough for endpoints such as annotation sync that need a signed-in
+    # account and no permission.
+    def has_perm(self, perm, obj=None):
+        return self.role == "admin"
+
+    def has_perms(self, perm_list, obj=None):
+        return all(self.has_perm(perm, obj) for perm in perm_list)
+
     def __str__(self):
         return self.id
 
@@ -48,6 +59,10 @@ class SignedTokenAuthentication(BaseAuthentication):
             raise AuthenticationFailed("Invalid authorization header.")
 
         token = parts[1]
+        if ":" not in token:
+            # Not a signed EFB token (DRF tokens have no separator): let the
+            # next authentication class try it.
+            return None
         account = verify_token(token)
 
         if account is None:

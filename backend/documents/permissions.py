@@ -15,6 +15,7 @@ from django.conf import settings
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.permissions import BasePermission
 
+from documents.auth_backend import SignedTokenAuthentication
 from documents.api_errors import AUTHENTICATION_REQUIRED, FEATURE_DISABLED, FORBIDDEN, ApiError
 
 
@@ -70,7 +71,9 @@ class AuditReadAccess(BasePermission):
 
 # Token authentication only: no session cookie, so same-origin pages and
 # browser storage cannot authenticate a request (and CSRF does not apply).
-AUTHENTICATION = [TokenAuthentication]
+# Signed sign-in tokens (POST /api/auth/login/) come first; DRF tokens from
+# ``manage.py drf_create_token`` still work for scripts.
+AUTHENTICATION = [SignedTokenAuthentication, TokenAuthentication]
 
 
 def acting_user(request) -> tuple[str, str]:

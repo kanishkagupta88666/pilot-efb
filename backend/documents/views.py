@@ -139,9 +139,7 @@ def document_library(request):
     return Response({"documents": summaries})
 
 
-@api_view(READ_METHODS)
-def navigation(request, doc_id: str, revision: str):
-    version = _get_version(doc_id, revision)
+def _navigation_payload(version: DocumentVersion) -> dict:
     validate_version_tree(version)
 
     rows = version.nodes.order_by("position").values(
@@ -173,16 +171,19 @@ def navigation(request, doc_id: str, revision: str):
             f"Version {version.pk} changed while its navigation was loading."
         ) from error
 
-    return Response(
-        {
-            "document": _document_identity(version.document),
-            "version": {
-                "revision": version.revision,
-                "metadata": version.metadata,
-            },
-            "chapters": chapters,
-        }
-    )
+    return {
+        "document": _document_identity(version.document),
+        "version": {
+            "revision": version.revision,
+            "metadata": version.metadata,
+        },
+        "chapters": chapters,
+    }
+
+
+@api_view(READ_METHODS)
+def navigation(request, doc_id: str, revision: str):
+    return Response(_navigation_payload(_get_version(doc_id, revision)))
 
 
 def _topic_parents(
@@ -226,28 +227,65 @@ def topic_content(request, doc_id: str, revision: str, topic_id: str):
             "The node exists in the selected document revision but is not a topic.",
         )
 
+    return Response(_topic_payload(version, node))
+
+
+def _topic_payload(version: DocumentVersion, node: DocumentNode) -> dict:
     section, chapter = _topic_parents(node, version)
     if not isinstance(node.content_blocks, list):
         raise DocumentTreeIntegrityError(
             f"Topic node {node.pk} has no stored content blocks."
         )
 
+    return {
+        "document": _document_identity(version.document),
+        "version": {
+            "revision": version.revision,
+            "revisionDate": version.revision_date.isoformat(),
+            "effectiveDate": version.effective_date.isoformat(),
+        },
+        "topic": {
+            "id": node.node_id,
+            "number": node.number,
+            "title": node.title,
+            "chapterId": chapter.node_id,
+            "sectionId": section.node_id,
+            "blocks": node.content_blocks,
+        },
+    }
+
+
+@gzip_page
+@api_view(READ_METHODS)
+def offline_package(request, doc_id: str, revision: str):
+    """Everything the reader needs to open one revision without a network.
+
+    One response instead of one request per topic: the navigation, every
+    topic exactly as the topic endpoint returns it, and the PDF outline when
+    the revision has a PDF. The PDF file itself is fetched separately from
+    the pdf/ endpoint. A released revision never changes, so the device can
+    keep this until the revision is withdrawn.
+    """
+    version = _get_version(doc_id, revision)
+    navigation_payload = _navigation_payload(version)
+    topics = (
+        DocumentNode.objects.select_related("parent__parent")
+        .filter(version=version, node_type=DocumentNode.NodeType.TOPIC)
+        .order_by("position")
+    )
+    try:
+        outline = pdf_rendition.outline_map(version)
+    except pdf_rendition.PdfNotAvailableError:
+        outline = None
     return Response(
         {
-            "document": _document_identity(version.document),
-            "version": {
-                "revision": version.revision,
-                "revisionDate": version.revision_date.isoformat(),
-                "effectiveDate": version.effective_date.isoformat(),
-            },
-            "topic": {
-                "id": node.node_id,
-                "number": node.number,
-                "title": node.title,
-                "chapterId": chapter.node_id,
-                "sectionId": section.node_id,
-                "blocks": node.content_blocks,
-            },
+            "documentId": version.document_id,
+            "revision": version.revision,
+            "revisionDate": version.revision_date.isoformat(),
+            "effectiveDate": version.effective_date.isoformat(),
+            "navigation": navigation_payload,
+            "topics": [_topic_payload(version, node) for node in topics],
+            "pdfOutline": outline,
         }
     )
 
