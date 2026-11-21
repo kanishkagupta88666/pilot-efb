@@ -1,13 +1,22 @@
 /**
  * The reader's on-device database (IndexedDB), shared by the offline search
- * index, the audit outbox and pilots' annotations. Version 2 added the
- * outbox and version 3 the annotations; upgrading keeps what is stored.
+ * index, the audit outbox, pilots' annotations and saved manuals. Version 2
+ * added the outbox, version 3 the annotations and version 4 the saved
+ * manuals (see offline/offlinePackages.ts). An upgrade only creates the
+ * stores that are missing, so notes and queued events already on the device
+ * survive it.
  */
 const DATABASE = "pilot-efb";
-const VERSION = 3;
+const VERSION = 4;
 export const SEARCH_INDEX_STORE = "search-index";
 export const AUDIT_OUTBOX_STORE = "audit-outbox";
 export const ANNOTATION_STORE = "annotations";
+/** Saved API answers (library, navigation, topics, PDF outline), keyed by API path. */
+export const OFFLINE_RESPONSE_STORE = "offline-responses";
+/** Saved PDF renditions, one Blob per document revision. */
+export const OFFLINE_PDF_STORE = "offline-pdfs";
+/** One record per saved document revision: what was saved and when. */
+export const OFFLINE_PACKAGE_STORE = "offline-packages";
 
 export function localStorageAvailable(): boolean {
   try {
@@ -31,8 +40,23 @@ export function openLocalDb(): Promise<IDBDatabase> {
       if (!database.objectStoreNames.contains(ANNOTATION_STORE)) {
         database.createObjectStore(ANNOTATION_STORE, { keyPath: "id" });
       }
+      if (!database.objectStoreNames.contains(OFFLINE_RESPONSE_STORE)) {
+        const responses = database.createObjectStore(OFFLINE_RESPONSE_STORE, { keyPath: "path" });
+        responses.createIndex("package", "packageKey", { unique: false });
+      }
+      if (!database.objectStoreNames.contains(OFFLINE_PDF_STORE)) {
+        database.createObjectStore(OFFLINE_PDF_STORE, { keyPath: "key" });
+      }
+      if (!database.objectStoreNames.contains(OFFLINE_PACKAGE_STORE)) {
+        database.createObjectStore(OFFLINE_PACKAGE_STORE, { keyPath: "key" });
+      }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const database = request.result;
+      // Another tab upgrading the database: step aside instead of blocking it.
+      database.onversionchange = () => database.close();
+      resolve(database);
+    };
     request.onerror = () => reject(request.error);
   });
 }

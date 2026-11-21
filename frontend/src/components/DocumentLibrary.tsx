@@ -14,6 +14,7 @@ import { RevisionSelector, RevisionStatusChip } from "./RevisionSelector";
 import { InfoIcon } from "./Icons";
 import { LibraryHero, LibrarySummary } from "./LibraryHero";
 import { TopBar } from "./TopBar";
+import { OfflinePanel, SavedChip } from "../offline/OfflinePanel";
 
 function DocumentRow({ document }: { document: DocumentSummary }) {
   const navigate = useNavigate();
@@ -81,6 +82,7 @@ function DocumentRow({ document }: { document: DocumentSummary }) {
       </td>
       <td>
         <RevisionStatusChip status={selected.status} />
+        {DATA_SOURCE === "api" && <SavedChip docId={document.id} revision={selected.revision} />}
       </td>
       <td className="document-table__open">
         <Link
@@ -238,6 +240,7 @@ export function ApiDocumentLibrary() {
       ) : (
         <LibraryContent documents={documents} />
       )}
+      <OfflinePanel />
     </LibraryFrame>
   );
 }

@@ -1,4 +1,6 @@
 import { savedResponse, saveReadingResponse } from "../auth/savedReading";
+import { LIBRARY_PATH, saveLibrary, savedApiResponse } from "../offline/offlineStore";
+import { withStatusesFor } from "../offline/revisionStatus";
 import { authHeaders, notifyUnauthorized } from "../auth/runtime";
 import { API_BASE_URL } from "../config/dataSource";
 import { identityHeaders } from "../utils/deviceIdentity";
@@ -315,6 +317,20 @@ function isContractError(
   );
 }
 
+const SERVER_DOWN = new Set([502, 503, 504]);
+
+/**
+ * The device's own copy of a GET answer: a saved manual (offline/) first,
+ * then a page read earlier (auth/savedReading.ts).
+ */
+async function deviceCopy(path: string, url: string): Promise<Response | undefined> {
+  const saved = await savedApiResponse(path);
+  if (saved !== undefined) {
+    return new Response(JSON.stringify(saved), { status: 200, headers: { "Content-Type": "application/json" } });
+  }
+  return savedResponse(url);
+}
+
 async function request<T>(
   path: string,
   guard: ShapeGuard<T>,
@@ -322,6 +338,7 @@ async function request<T>(
   write?: { method: "POST" | "PATCH" | "DELETE"; body?: unknown },
 ): Promise<ApiResult<T>> {
   let response: Response;
+  let fromDevice = false;
   try {
     const options: RequestInit = { headers: { Accept: "application/json" } };
     if (write) {
@@ -339,13 +356,26 @@ async function request<T>(
     try {
       response = await fetch(url, options);
     } catch (error) {
-      const saved = !write && !signal?.aborted ? await savedResponse(url) : undefined;
+      const saved = !write && !signal?.aborted ? await deviceCopy(path, url) : undefined;
       if (!saved) throw error;
       response = saved;
+      fromDevice = true;
     }
     if (!write && response.status === 401) {
       notifyUnauthorized();
-      response = await savedResponse(url) ?? response;
+      const saved = await deviceCopy(path, url);
+      if (saved) {
+        response = saved;
+        fromDevice = true;
+      }
+    }
+    if (!write && !fromDevice && SERVER_DOWN.has(response.status)) {
+      // The server is down but the manual is on the iPad: read the saved copy.
+      const saved = await deviceCopy(path, url);
+      if (saved) {
+        response = saved;
+        fromDevice = true;
+      }
     }
 
     if (response.status === 401) notifyUnauthorized();
@@ -441,7 +471,19 @@ async function request<T>(
     };
   }
 
-  if (!write) await saveReadingResponse(`${API_BASE_URL}${path}`, new Response(JSON.stringify(payload), { headers: { "Content-Type": "application/json" } }));
+  if (!write && path === LIBRARY_PATH) {
+    if (fromDevice) {
+      // Saved library: work out current and upcoming from the saved dates.
+      return { ok: true, data: withStatusesFor(payload as DocumentLibraryResponse) as T };
+    }
+    // Keep the newest library, so it opens offline.
+    try {
+      await saveLibrary(payload as DocumentLibraryResponse);
+    } catch {
+      // Reading still works online when device storage is full.
+    }
+  }
+  if (!write && !fromDevice) await saveReadingResponse(`${API_BASE_URL}${path}`, new Response(JSON.stringify(payload), { headers: { "Content-Type": "application/json" } }));
   return { ok: true, data: payload };
 }
 
