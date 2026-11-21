@@ -10,3 +10,4 @@ db.sqlite3
 .vite/
 test-results/
 playwright-report/
+auth_data/demo_accounts.json
