@@ -40,5 +40,17 @@ export default defineConfig({
         API_PROXY_TARGET: "http://127.0.0.1:8100",
       },
     },
+    {
+      // The built app with its service worker, for the offline tests.
+      command: "npx vite build --outDir dist-e2e --emptyOutDir && npx vite preview --outDir dist-e2e --host 127.0.0.1 --port 5201 --strictPort",
+      url: "http://127.0.0.1:5201/",
+      timeout: 180_000,
+      reuseExistingServer: false,
+      stdout: "ignore",
+      env: {
+        VITE_DATA_SOURCE: "api",
+        API_PROXY_TARGET: "http://127.0.0.1:8100",
+      },
+    },
   ],
 });
