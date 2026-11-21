@@ -505,6 +505,116 @@ time,
   letter-spacing: 0.04em;
 }
 
+/* Checklists: the first section of the library */
+
+.checklist-section {
+  margin-bottom: 1.5rem;
+  padding: 1.1rem 1.25rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.checklist-section__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.checklist-section h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-lg);
+}
+
+.checklist-section .view-mode {
+  margin-top: 0;
+}
+
+.checklist-section__hint {
+  margin: 0.35rem 0 0.9rem;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.checklist-phases {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.5rem;
+}
+
+.checklist-phase {
+  display: flex;
+  min-height: var(--tap);
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--soft-surface);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+}
+
+.checklist-phase:hover {
+  background: var(--hover);
+}
+
+.checklist-phase[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.checklist-phase__count {
+  min-width: 1.75rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.checklist-links {
+  /* Scrolled into view above the status bar pinned to the bottom. */
+  scroll-margin-bottom: calc(var(--status-height) + 1rem);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: 0.25rem 1rem;
+  margin: 1rem 0 0;
+  padding: 1rem 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.checklist-links a {
+  display: flex;
+  min-height: var(--tap);
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.checklist-links a:hover {
+  background: var(--hover);
+}
+
+.checklist-links .outline-number {
+  flex: none;
+  min-width: 4.5rem;
+}
+
 .document-list {
   overflow-x: auto;
   border: 1px solid var(--line);
@@ -991,11 +1101,40 @@ time,
   min-width: 0;
 }
 
-.breadcrumbs {
-  padding: 0.7rem clamp(1rem, 3vw, 2.25rem);
+/* Breadcrumb row, with the panel buttons at either end on wide screens. */
+.reader-main__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 clamp(1rem, 3vw, 2.25rem);
   border-bottom: 1px solid var(--line);
+}
+
+.breadcrumbs {
+  flex: 1;
+  min-width: 0;
+  padding: 0.7rem 0;
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+/* Shown only where the panels are columns (see Screen sizes). */
+.panel-toggle {
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.panel-toggle .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* A hidden panel's button stays tinted, so it is easy to find again. */
+.panel-toggle[aria-expanded="false"] {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .breadcrumbs ol {
@@ -1111,6 +1250,27 @@ time,
 .revision-alert p {
   flex: 1 1 20rem;
   margin: 0;
+}
+
+.revision-alert__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.revision-alert__acknowledged {
+  display: inline-flex;
+  min-height: var(--tap);
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--success);
+  font-weight: 700;
+}
+
+.revision-alert__acknowledged .icon {
+  width: 1.1rem;
+  height: 1.1rem;
 }
 
 .revision-alert--caution {
@@ -2297,6 +2457,16 @@ time,
   border-left: 3px solid var(--change);
   background: var(--change-soft);
   color: var(--change);
+  font-size: 0.92rem;
+}
+
+/* Content the reader cannot show yet (MEL items). */
+.content-gap-note {
+  margin: 0.6rem 0 0;
+  padding: 0.45rem 0.7rem;
+  border-left: 3px solid var(--line-strong);
+  background: var(--soft-surface);
+  color: var(--ink-2);
   font-size: 0.92rem;
 }
 
@@ -3963,6 +4133,26 @@ button.pdf-mark__badge {
   .navigation-backdrop {
     display: none;
   }
+
+  .reader-main__bar {
+    padding-left: 0.5rem;
+  }
+
+  .panel-toggle--contents {
+    display: inline-flex;
+  }
+
+  .reader-page--contents-hidden .reader-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .reader-page--contents-hidden .reader-navigation {
+    display: none;
+  }
+
+  .reader-page--contents-hidden .reader-content {
+    margin-inline: auto;
+  }
 }
 
 @media (min-width: 1180px) {
@@ -3979,6 +4169,34 @@ button.pdf-mark__badge {
     padding: 1.5rem 1.25rem;
     border-left: 1px solid var(--line);
     background: var(--soft-surface);
+  }
+
+  .reader-main__bar {
+    padding-right: 0.5rem;
+  }
+
+  .panel-toggle--aside {
+    display: inline-flex;
+  }
+
+  .reader-page--contents-hidden .reader-layout {
+    grid-template-columns: minmax(0, 1fr) 16rem;
+  }
+
+  .reader-page--aside-hidden .reader-layout {
+    grid-template-columns: 19rem minmax(0, 1fr);
+  }
+
+  .reader-page--contents-hidden.reader-page--aside-hidden .reader-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .reader-page--aside-hidden .reader-aside {
+    display: none;
+  }
+
+  .reader-page--aside-hidden .reader-content {
+    margin-inline: auto;
   }
 }
 

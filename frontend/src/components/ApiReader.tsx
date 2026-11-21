@@ -221,6 +221,8 @@ export function ApiReader() {
 
   useEffect(() => {
     if (!navigation) return;
+    // The topic was just picked in the contents (selectTopic); the outline is already right.
+    if (topicIdParam && topicIdParam === selectedTopicId && !targetNodeId) return;
     const defaultTopicId = firstTopic(navigation.chapters);
     const nextTopicId = topicIdParam ?? defaultTopicId;
 
@@ -428,7 +430,8 @@ export function ApiReader() {
   const selectTopic = (id: string) => {
     setSelectedTopicId(id);
     setTopicData({ status: "loading" });
-    setSearchParams({}, { state: location.state });
+    // Keep the topic in the address, so a reload or a shared link opens the same topic.
+    setSearchParams({ topicId: id }, { state: location.state });
     setHighlightedTargetId(undefined);
     setNavigationOpen(false);
   };
@@ -598,6 +601,13 @@ export function ApiReader() {
         {showChanges && changes && changes.status.includes("added") && (
           <p className="topic-change-note topic-change-note--added">
             New topic in Revision {changes.toRevision}.
+          </p>
+        )}
+        {/* MEL items are not sent by the API yet, so say so instead of leaving them out silently. */}
+        {metadata.docType === "MEL" && viewMode === "interactive" && (
+          <p className="content-gap-note" role="note">
+            The MEL item for this topic (category, number installed, number required and remarks)
+            is not shown here yet. Open Print view (PDF) to see it.
           </p>
         )}
         {targetNodeId && !isChapterOrSectionTarget && topicData.status === "ready" &&
