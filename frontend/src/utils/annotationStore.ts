@@ -7,11 +7,19 @@
  * replaces the local copy (the newer ``updatedAt`` wins on the server). That
  * is also how annotations made on another device arrive here.
  *
- * Annotations are private to the name set on the device (see deviceIdentity).
- * Without a name they stay on this device only until one is set.
+ * Annotations belong to the signed-in account when there is one (the server
+ * takes the owner from the sign-in token, never from the request body), and
+ * otherwise to the name set on the device (see deviceIdentity). Without
+ * either they stay on this device only until one is set.
+ *
+ * The unsynced flag makes the store its own outbox: changes wait on the
+ * device and are sent on reconnect, on return to the app, after sign-in and
+ * every minute. The newest ``updatedAt`` wins.
  */
 import { syncAnnotationsFromApi } from "../api/client";
 import type { Annotation } from "../types/api";
+import { AUTH_ENABLED } from "../auth/runtime";
+import { readSession } from "../auth/session";
 import { eventId, getProfile } from "./deviceIdentity";
 import { ANNOTATION_STORE, localStorageAvailable, openLocalDb, requestResult, transactionDone } from "./localDb";
 
@@ -31,8 +39,14 @@ export function ownerKey(name: string): string {
   return name.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
 }
 
+/** The owner's display name: the signed-in account, else the device's name. */
+function ownerName(): string {
+  const session = AUTH_ENABLED ? readSession() : null;
+  return session?.user.employeeId ?? getProfile().name;
+}
+
 function currentOwner(): string {
-  return ownerKey(getProfile().name);
+  return ownerKey(ownerName());
 }
 
 function notify(): void {
@@ -133,7 +147,7 @@ export function deleteAnnotation(id: string): Promise<void> {
 }
 
 async function syncNow(): Promise<void> {
-  const name = getProfile().name;
+  const name = ownerName();
   const owner = ownerKey(name);
   if (!owner) return;
   const mine = (await all()).filter((item) => item.ownerKey === owner);
@@ -175,13 +189,19 @@ export function startAnnotationSync(): () => void {
   started = true;
   const sync = () => void syncAnnotations();
   const onVisible = () => document.visibilityState === "visible" && sync();
+  // Signing in (in this tab or another) sends what was saved while signed out.
+  const onStorage = (event: StorageEvent) => event.key?.startsWith("efb.auth.") && sync();
   window.addEventListener("online", sync);
+  window.addEventListener("storage", onStorage);
+  window.addEventListener("efb-signed-in", sync);
   document.addEventListener("visibilitychange", onVisible);
   const timer = window.setInterval(sync, 60_000);
   sync();
   return () => {
     started = false;
     window.removeEventListener("online", sync);
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener("efb-signed-in", sync);
     document.removeEventListener("visibilitychange", onVisible);
     window.clearInterval(timer);
   };

@@ -13,7 +13,9 @@ export function readSession(): Session | null {
 export function saveSession(session: Session): boolean {
   if (!isSession(session)) return false;
   transientSession = session;
-  try { localStorage.setItem(KEY, JSON.stringify(session)); transientSession = null; return true; } catch { return false; }
+  // Lets notes saved while signed out sync now (utils/annotationStore.ts).
+  const announce = () => { try { window.dispatchEvent(new Event('efb-signed-in')); } catch { /* no window in tests */ } };
+  try { localStorage.setItem(KEY, JSON.stringify(session)); transientSession = null; announce(); return true; } catch { announce(); return false; }
 }
 export function clearSession(): boolean {
   try { localStorage.removeItem(KEY); transientSession = null; return true; } catch { return false; }
