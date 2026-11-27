@@ -6,4 +6,6 @@ export function authHeaders(): Record<string, string> {
   // Demo tokens must never reach the team's real backend.
   return AUTH_ENABLED && !MOCK_AUTH && session && !isExpired(session) ? { Authorization: `Token ${session.token}` } : {};
 }
-export function notifyUnauthorized(): void { window.dispatchEvent(new Event('efb-auth-expired')); }
+// A demo session is never sent to the API, so a 401 says nothing about it:
+// signing the demo user out would only send them back to the sign-in page.
+export function notifyUnauthorized(): void { if (!MOCK_AUTH) window.dispatchEvent(new Event('efb-auth-expired')); }
