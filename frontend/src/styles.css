@@ -4219,82 +4219,7 @@ button.pdf-mark__badge {
   }
 }
 
-/* PDF controls: page jump, zoom, find (PdfPrintView) */
-.pdf-controls {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  align-items: center;
-  margin: 0 0 1rem;
-  padding: 0.5rem 0.6rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.pdf-controls__group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  align-items: center;
-}
-
-.pdf-controls button {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 0.7rem;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--soft-surface);
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-}
-
-.pdf-controls button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.pdf-controls__page {
-  display: flex;
-  gap: 0.35rem;
-  align-items: center;
-}
-
-.pdf-controls input {
-  min-height: 44px;
-  padding: 0 0.6rem;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-}
-
-.pdf-controls__page input {
-  width: 5.5rem;
-}
-
-.pdf-controls__find input {
-  width: 12rem;
-}
-
-.pdf-controls__of,
-.pdf-controls__zoom {
-  color: var(--muted);
-  font-size: 0.9rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.pdf-controls__zoom {
-  min-width: 3.5rem;
-  text-align: center;
-}
-
+/* PDF controls: a floating bar over the bottom of the page (PdfPrintView) */
 .pdf-view__pages {
   overflow-x: auto;
   touch-action: pan-x pan-y;
@@ -4302,6 +4227,161 @@ button.pdf-mark__badge {
 
 .pdf-view__pages .pdf-page__sheet {
   max-width: none;
+}
+
+.pdf-dock {
+  position: sticky;
+  /* Above the reader's status bar, which is sticky at the bottom too. */
+  bottom: calc(var(--status-height, 36px) + max(14px, env(safe-area-inset-bottom)));
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: -64px;
+  pointer-events: none;
+}
+
+.pdf-dock > * {
+  pointer-events: auto;
+}
+
+.pdf-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: 0 4px 18px rgb(15 23 42 / 22%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--ink);
+}
+
+.pdf-controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 1.15rem;
+  cursor: pointer;
+}
+
+.pdf-controls button:hover,
+.pdf-controls button.is-on {
+  background: var(--hover);
+}
+
+.pdf-controls button:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: none;
+}
+
+.pdf-controls__page {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pdf-controls__page input {
+  width: 3.6rem;
+  min-height: 36px;
+  padding: 0 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--soft-surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: center;
+  -moz-appearance: textfield;
+}
+
+.pdf-controls__page input::-webkit-outer-spin-button,
+.pdf-controls__page input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.pdf-controls__of {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pdf-controls button.pdf-controls__zoom {
+  min-width: 3.6rem;
+  color: var(--ink-2);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-controls button.pdf-controls__text {
+  color: var(--accent);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.pdf-controls__divider {
+  width: 1px;
+  height: 22px;
+  margin: 0 4px;
+  background: var(--line);
+}
+
+.pdf-dock__panel {
+  width: min(28rem, 100%);
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: 0 4px 18px rgb(15 23 42 / 22%);
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+
+.pdf-dock__find {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.pdf-dock__find label {
+  flex: 1;
+}
+
+.pdf-dock__find input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--soft-surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.pdf-dock__find button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.9rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--button);
+  color: var(--on-button);
+  font: inherit;
+  cursor: pointer;
 }
 
 .pdf-find-hit {
@@ -4314,15 +4394,17 @@ button.pdf-mark__badge {
 
 .pdf-find,
 .pdf-find__status {
-  margin: 0 0 1rem;
-  color: var(--ink-2);
-  font-size: 0.9rem;
+  margin: 0.5rem 0 0;
+}
+
+.pdf-find p {
+  margin: 0;
 }
 
 .pdf-find ol {
   margin: 0.4rem 0 0;
   padding-left: 1.2rem;
-  max-height: 14rem;
+  max-height: 30vh;
   overflow-y: auto;
 }
 

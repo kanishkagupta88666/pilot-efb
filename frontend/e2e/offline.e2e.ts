@@ -49,12 +49,12 @@ test("with the network off the app starts, opens a saved manual and its PDF, and
   // The PDF, from the saved copy, with its controls.
   await page.getByRole("button", { name: "Print view (PDF)" }).click();
   const controls = page.getByRole("toolbar", { name: "PDF controls" });
-  await expect(controls).toContainText(/of \d{3,}/);
+  await expect(controls).toContainText(/\/ \d{3,}/);
   await expect(page.getByLabel(/PDF page \d+/).first()).toBeVisible();
   await controls.getByRole("button", { name: "Zoom in" }).click();
   await expect(controls).toContainText("125%");
   await controls.getByLabel("Go to page").fill("500");
-  await controls.getByRole("button", { name: "Go" }).click();
+  await controls.getByLabel("Go to page").press("Enter");
   await expect(page.getByLabel("PDF page 500")).toBeVisible();
   await expect(controls.getByRole("button", { name: "Back to topic" })).toBeVisible();
 

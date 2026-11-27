@@ -254,6 +254,7 @@ export default function PdfPrintView({
   const [jumpPage, setJumpPage] = useState<number>();
   const [pageDraft, setPageDraft] = useState("");
   const [findDraft, setFindDraft] = useState("");
+  const [findOpen, setFindOpen] = useState(false);
   const [find, setFind] = useState<
     { status: "idle" } | { status: "searching"; term: string; done: number } | { status: "done"; term: string; hits: PdfFindHit[] }
   >({ status: "idle" });
@@ -537,7 +538,7 @@ export default function PdfPrintView({
 
   return (
     <div className="pdf-view" ref={containerRef}>
-      <p className="pdf-view__notice">
+      <p className="visually-hidden">
         Print view of the PDF rendition, Revision {revision}. Change bars are placed by matching
         text on the page; changes that cannot be placed with certainty are listed below the page.
       </p>
@@ -549,117 +550,6 @@ export default function PdfPrintView({
         <p className="target-unavailable">This topic has no entry in the PDF outline.</p>
       )}
       {pdfError && <p className="target-unavailable" role="alert">{pdfError}</p>}
-      {pdf && (
-        <div aria-label="PDF controls" className="pdf-controls" role="toolbar">
-          <div className="pdf-controls__group">
-            <button
-              aria-label="Previous page"
-              disabled={!firstShown || firstShown <= 1}
-              onClick={() => goToPage((firstShown ?? 1) - 1)}
-              type="button"
-            >
-              ‹
-            </button>
-            <form
-              className="pdf-controls__page"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const page = Number(pageDraft);
-                if (Number.isFinite(page) && page >= 1) goToPage(page);
-                setPageDraft("");
-              }}
-            >
-              <label>
-                <span className="visually-hidden">Go to page</span>
-                <input
-                  inputMode="numeric"
-                  max={pageCount || undefined}
-                  min={1}
-                  onChange={(event) => setPageDraft(event.target.value)}
-                  placeholder={firstShown ? String(firstShown) : "Page"}
-                  type="number"
-                  value={pageDraft}
-                />
-              </label>
-              <span className="pdf-controls__of">of {pageCount}</span>
-              <button type="submit">Go</button>
-            </form>
-            <button
-              aria-label="Next page"
-              disabled={!lastShown || lastShown >= pageCount}
-              onClick={() => goToPage((jumpPage ?? lastShown ?? 0) + 1)}
-              type="button"
-            >
-              ›
-            </button>
-            {jumpPage !== undefined && location && (
-              <button onClick={() => setJumpPage(undefined)} type="button">
-                Back to topic
-              </button>
-            )}
-          </div>
-          <div className="pdf-controls__group">
-            <button aria-label="Zoom out" disabled={zoom <= ZOOM_MIN} onClick={() => setZoom((z) => nextZoom(z, -1))} type="button">
-              −
-            </button>
-            <span aria-live="polite" className="pdf-controls__zoom">{Math.round(zoom * pinchScale * 100)}%</span>
-            <button aria-label="Zoom in" disabled={zoom >= ZOOM_MAX} onClick={() => setZoom((z) => nextZoom(z, 1))} type="button">
-              +
-            </button>
-            <button disabled={zoom === 1} onClick={() => setZoom(1)} type="button">
-              Fit width
-            </button>
-          </div>
-          <form
-            className="pdf-controls__group pdf-controls__find"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void runFind(findDraft);
-            }}
-            role="search"
-          >
-            <label>
-              <span className="visually-hidden">Find in PDF</span>
-              <input
-                onChange={(event) => setFindDraft(event.target.value)}
-                placeholder="Find in PDF"
-                type="search"
-                value={findDraft}
-              />
-            </label>
-            <button type="submit">Find</button>
-          </form>
-        </div>
-      )}
-      {find.status === "searching" && (
-        <p className="pdf-find__status" role="status">
-          Searching the PDF… {find.done} of {pageCount} pages
-        </p>
-      )}
-      {find.status === "done" && (
-        <section aria-label="Find in PDF results" className="pdf-find">
-          <p role="status">
-            {find.hits.length
-              ? `“${find.term}” found on ${find.hits.length} page${find.hits.length === 1 ? "" : "s"}.`
-              : `“${find.term}” was not found in this PDF.`}{" "}
-            <button onClick={() => setFind({ status: "idle" })} type="button">
-              Clear
-            </button>
-          </p>
-          {find.hits.length > 0 && (
-            <ol>
-              {find.hits.slice(0, 50).map((hit) => (
-                <li key={hit.page}>
-                  <button onClick={() => goToPage(hit.page)} type="button">
-                    Page {hit.page}
-                  </button>{" "}
-                  <span>{hit.snippet}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-      )}
       <div
         className="pdf-view__pages"
         style={pinchScale !== 1 ? { transform: `scale(${pinchScale})`, transformOrigin: "top left" } : undefined}
@@ -683,6 +573,146 @@ export default function PdfPrintView({
           />
         ))}
       </div>
+      {pdf && (
+        // Floats over the bottom of the page while it scrolls, like the
+        // iPad's own PDF viewer, so the page starts right under the tabs.
+        <div className="pdf-dock">
+          {findOpen && (
+            <section aria-label="Find in PDF" className="pdf-dock__panel">
+              <form
+                className="pdf-dock__find"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void runFind(findDraft);
+                }}
+                role="search"
+              >
+                <label>
+                  <span className="visually-hidden">Find in PDF</span>
+                  <input
+                    autoFocus
+                    enterKeyHint="search"
+                    onChange={(event) => setFindDraft(event.target.value)}
+                    placeholder="Find in PDF"
+                    type="search"
+                    value={findDraft}
+                  />
+                </label>
+                <button type="submit">Find</button>
+              </form>
+              {find.status === "searching" && (
+                <p className="pdf-find__status" role="status">
+                  Searching… {find.done} of {pageCount} pages
+                </p>
+              )}
+              {find.status === "done" && (
+                <div aria-label="Find in PDF results" className="pdf-find" role="region">
+                  <p role="status">
+                    {find.hits.length
+                      ? `Found on ${find.hits.length} page${find.hits.length === 1 ? "" : "s"}.`
+                      : `“${find.term}” was not found in this PDF.`}{" "}
+                    <button onClick={() => setFind({ status: "idle" })} type="button">
+                      Clear
+                    </button>
+                  </p>
+                  {find.hits.length > 0 && (
+                    <ol>
+                      {find.hits.slice(0, 50).map((hit) => (
+                        <li key={hit.page}>
+                          <button onClick={() => goToPage(hit.page)} type="button">
+                            Page {hit.page}
+                          </button>{" "}
+                          <span>{hit.snippet}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+          <div aria-label="PDF controls" className="pdf-controls" role="toolbar">
+            <button
+              aria-label="Previous page"
+              disabled={!firstShown || firstShown <= 1}
+              onClick={() => goToPage((firstShown ?? 1) - 1)}
+              type="button"
+            >
+              ‹
+            </button>
+            <form
+              className="pdf-controls__page"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const page = Number(pageDraft);
+                if (Number.isFinite(page) && page >= 1) goToPage(page);
+                setPageDraft("");
+                (document.activeElement as HTMLElement | null)?.blur();
+              }}
+            >
+              <label>
+                <span className="visually-hidden">Go to page</span>
+                <input
+                  enterKeyHint="go"
+                  inputMode="numeric"
+                  max={pageCount || undefined}
+                  min={1}
+                  onChange={(event) => setPageDraft(event.target.value)}
+                  placeholder={firstShown ? String(firstShown) : "Page"}
+                  type="number"
+                  value={pageDraft}
+                />
+              </label>
+              <span className="pdf-controls__of">/ {pageCount}</span>
+              <button className="visually-hidden" tabIndex={-1} type="submit">
+                Go
+              </button>
+            </form>
+            <button
+              aria-label="Next page"
+              disabled={!lastShown || lastShown >= pageCount}
+              onClick={() => goToPage((jumpPage ?? lastShown ?? 0) + 1)}
+              type="button"
+            >
+              ›
+            </button>
+            {jumpPage !== undefined && location && (
+              <button className="pdf-controls__text" onClick={() => setJumpPage(undefined)} type="button">
+                Back to topic
+              </button>
+            )}
+            <span aria-hidden="true" className="pdf-controls__divider" />
+            <button aria-label="Zoom out" disabled={zoom <= ZOOM_MIN} onClick={() => setZoom((z) => nextZoom(z, -1))} type="button">
+              −
+            </button>
+            <button
+              aria-label={`Fit width (now ${Math.round(zoom * pinchScale * 100)}%)`}
+              className="pdf-controls__zoom"
+              onClick={() => setZoom(1)}
+              title="Fit width"
+              type="button"
+            >
+              {Math.round(zoom * pinchScale * 100)}%
+            </button>
+            <button aria-label="Zoom in" disabled={zoom >= ZOOM_MAX} onClick={() => setZoom((z) => nextZoom(z, 1))} type="button">
+              +
+            </button>
+            <span aria-hidden="true" className="pdf-controls__divider" />
+            <button
+              aria-expanded={findOpen}
+              aria-label="Find in PDF"
+              className={findOpen ? "is-on" : undefined}
+              onClick={() => setFindOpen((open) => !open)}
+              type="button"
+            >
+              <svg aria-hidden="true" fill="none" height="18" stroke="currentColor" strokeLinecap="round" strokeWidth="2" viewBox="0 0 24 24" width="18">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      )}
       {unplaced.length > 0 && (
         <section aria-label="Changes not shown on the page" className="pdf-unplaced">
           <h3>Not shown on the page ({unplaced.length})</h3>
