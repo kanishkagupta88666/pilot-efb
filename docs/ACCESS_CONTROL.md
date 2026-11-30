@@ -58,6 +58,21 @@ Emergency reading never depends on the server: it uses only the copies on the de
 | After sign-out | The last account's notes are hidden and nothing new is attributed to it. They reappear, and sync, when that account signs in again |
 | A signed-out device, offline | Still shows the last account's saved manuals, for emergency reading. The copies belong to that account until another account signs in |
 
+## SSI: outstanding stakeholder decision
+
+SSI access protection is **not** complete. No authoritative pilot-side SSI policy exists yet from Team A or United Airlines.
+
+What the app does: it shows an SSI marking on topics the admin portal marks SSI, and keeps those markings current.
+
+What it deliberately does not do until the policy is confirmed:
+
+- restrict who may read an SSI topic: no role, including administrator or management, is assumed to hold SSI clearance, and fleet authorization is unchanged;
+- protect SSI topics differently in offline storage (encryption, expiry or wipe);
+- handle whole-manual SSI, which the package does not carry yet;
+- log individual SSI topic views.
+
+Decisions needed from Team A and the client: who may read SSI on the pilot side; whether SSI may be stored offline and how; how whole-manual SSI is carried; whether SSI views must be audited. Until then, use only synthetic, non-sensitive content and present SSI as marked, not restricted. See `docs/team-a-live-runbook.md`, section 9.
+
 ## Limits
 
 - Accounts are the prototype's demo accounts, not production SSO.
