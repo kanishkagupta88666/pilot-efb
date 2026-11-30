@@ -8,7 +8,8 @@ const ACCOUNTS = [
   { id: "A-001", name: "Administrator", role: "Administrator" },
 ];
 
-const welcome = (page: Page) => page.locator(".library-hero__welcome");
+// The personalized greeting replaces the time-of-day greeting in the library banner.
+const welcome = (page: Page) => page.locator(".library-hero__greeting");
 
 test("each account is welcomed by name on the library, also after a refresh", async ({ page }) => {
   for (const account of ACCOUNTS) {
@@ -26,9 +27,12 @@ test("each account is welcomed by name on the library, also after a refresh", as
     await expect(dialog).toContainText(`${account.id} · ${account.role}`);
     await dialog.getByRole("button", { name: "Cancel" }).click();
 
+    await expect(page.getByText(/^Good (morning|afternoon|evening)$/)).toHaveCount(0);
+    await expect(page.getByText("Choose a manual revision to read.")).toBeVisible();
+
     await signOut(page);
     await page.goto("/");
-    await expect(welcome(page)).toHaveCount(0);
+    await expect(page.getByText(/^Welcome,/)).toHaveCount(0);
   }
 });
 

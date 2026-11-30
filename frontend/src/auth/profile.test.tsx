@@ -40,16 +40,21 @@ describe('profile names', () => {
 });
 
 describe('library welcome', () => {
-  it('shows no welcome when nobody is signed in', () => {
+  it('shows the time-of-day greeting when nobody is signed in', () => {
     render(<LibraryHero />);
     expect(screen.queryByText(/^Welcome,/)).toBeNull();
+    expect(screen.getByText(/^Good (morning|afternoon|evening)$/)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Document library' })).toBeTruthy();
   });
 
   it.each(ACCOUNTS)('greets the signed-in account %o, including a restored session', (user, message) => {
     saveSession(sessionFor(user)); // stored before the page renders, as after a refresh
     render(<LibraryHero />);
-    expect(screen.getByText(message)).toBeTruthy();
+    // The personalized greeting replaces the time-of-day greeting; the heading is unchanged.
+    expect(screen.getByText(message).className).toBe('library-hero__greeting');
+    expect(screen.queryByText(/^Good (morning|afternoon|evening)$/)).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Document library' })).toBeTruthy();
+    expect(screen.getByText('Choose a manual revision to read.')).toBeTruthy();
   });
 
   it('switches immediately between accounts and never shows the previous name', () => {
@@ -59,6 +64,7 @@ describe('library welcome', () => {
 
     act(() => { clearSession(); });
     expect(screen.queryByText(/^Welcome,/)).toBeNull();
+    expect(screen.getByText(/^Good (morning|afternoon|evening)$/)).toBeTruthy();
 
     act(() => { saveSession(sessionFor(ACCOUNTS[3][0])); });
     expect(screen.getByText('Welcome, Administrator')).toBeTruthy();
