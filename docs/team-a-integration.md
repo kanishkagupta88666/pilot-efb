@@ -260,7 +260,7 @@ From 1 December 2026 (Chicago), FM-S100 Rev 3 is in force and Rev 2 is supersede
 
 ## Live acceptance runbook (1 December 2026)
 
-Status key: **M** = verified with mocked responses and synthetic packages only. **L** = needs Team A's server or sample data to confirm. Nothing here has been run against Team A yet.
+Status key: **M** = verified with mocked responses and synthetic packages only. **L** = confirmed against Team A's live system. All 14 tests passed live on 30 November 2026, against Team A's branch `add/fixes` at commit `23e6090`. The evidence is in [team-a-live-runbook.md](team-a-live-runbook.md). The marking-only `contentVersion` refresh could not be run live, because Team A allows marking changes only on drafts.
 
 ### 0. Start (repository root, terminal 1)
 

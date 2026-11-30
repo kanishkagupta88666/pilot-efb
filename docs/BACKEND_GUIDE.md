@@ -49,7 +49,7 @@ flowchart LR
 
 - `secure_xml_parser()` builds an lxml parser with entity resolution, DTD loading, network access, error recovery and huge-tree support all switched off. Every module that parses XML uses it.
 - `validate_xml(xml_path=None, xsd_path=None)` parses the XSD, parses the XML, and validates one against the other. It returns `ValidationResult(is_valid, errors)`.
-- Defaults: `DEFAULT_XML_PATH` is `sample-data/xml/FM-S100_Rev2.xml` and `DEFAULT_XSD_PATH` is `sample-data/schema/sample-fltpub.xsd`, both resolved from the repository root.
+- Defaults: `DEFAULT_XML_PATH` is `sample-data/xml/FM-S100_Rev2.xml` and `DEFAULT_XSD_PATH` is `backend/documents/schema/udl-fltpub.xsd`, Team A's authoritative schema: the client's schema plus an optional `compliance` attribute. `CLIENT_XSD_PATH` is the client's unchanged `sample-data/schema/sample-fltpub.xsd`.
 - Handled failures: unreadable XML or XSD file, malformed XML, an invalid XSD, and a well-formed document that breaks the schema. Each is reported with a line number where lxml provides one.
 
 ### Step 5B: metadata — `backend/documents/xml_metadata.py`

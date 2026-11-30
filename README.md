@@ -240,7 +240,7 @@ flowchart LR
 - **Separate ownership.** Each application owns its back end and its database. Pilot EFB never reads Team A's database, and the browser never calls Team A.
 - **Shared content contract.** A release package carries the source `content.xml` (validated against the client's schema), `nodes.json` (the contents tree), `changes.json` (the change record from the previous revision), an optional `rendition.pdf`, and a `manifest.json` with a `manifest.sha256` of checksums. Permanent node identifiers are the same in both systems.
 - **Pull model.** Pilot EFB's server polls Team A for events and packages. Team A never calls Pilot EFB.
-- **Validation status.** The adapter is implemented and tested against mocked responses and synthetic packages. It has not yet been validated against Team A's live system.
+- **Validation status.** The two systems were connected live on 30 November 2026, with Team A's system running branch `add/fixes` at commit `23e6090`. All 14 formal acceptance tests passed, covering the whole path from an administrator's release in Team A to a pilot reading offline in Pilot EFB. One supplementary scenario, refreshing markings on an already published revision, is validated only against simulated responses; see [Testing and validation](#testing-and-validation).
 
 ## End-to-end document lifecycle
 
@@ -306,7 +306,7 @@ flowchart LR
 ```
 
 1. **Secure parsing.** lxml parses with external entities, DTD loading and network access disabled.
-2. **XSD validation** against `sample-data/schema/sample-fltpub.xsd`. A file that fails the schema is refused with line-numbered errors, and nothing is stored.
+2. **XSD validation** against `backend/documents/schema/udl-fltpub.xsd`, Team A's authoritative schema. It is the client's `sample-data/schema/sample-fltpub.xsd` (kept unchanged) plus an optional `compliance` attribute on chapters, sections, topics and blocks. A file that fails the schema is refused with line-numbered errors, and nothing is stored.
 3. **Metadata extraction.** The document identity and the ten `meta` fields: document ID, title, type, applicability, revision, revision date, effective date, owner, change summary and classification. A root identity that disagrees with `meta` is refused.
 4. **Hierarchy extraction.** Chapters, sections and topics in source order, each with its permanent `id`, positional `number`, title and parent.
 5. **Content block extraction.** Each topic's blocks: paragraphs, notes, cautions, warnings, lists, tables, checklists and cross-references, each with its own permanent identifier.
@@ -536,11 +536,12 @@ Details: [docs/ACCESS_CONTROL.md](docs/ACCESS_CONTROL.md) and [docs/SECURITY.md]
 
 - **Configuration** is by environment variables only (`UDL_*`; see [Environment configuration](#environment-configuration)). With the connection off, the application runs on the synthetic sample data alone.
 - **Event cursor persistence.** The `next` value from the events endpoint is stored exactly as received, in the same transaction as the events it covers. Events are de-duplicated by their permanent ID.
-- **Package validation.** A package is installed only when every check passes: size limits; flat, safe file names with no paths, links, encrypted entries or duplicates; the `udl-release/1` format; the SHA-256 of every file against `manifest.sha256`; the files required for its content type; and identity agreeing across the manifest, `nodes.json`, `changes.json`, the XML metadata and the package listing.
+- **Package validation.** A package is installed only when every check passes: size limits; flat, safe file names with no paths, links, encrypted entries or duplicates; the `udl-release/1` format; the SHA-256 of every file against `manifest.sha256`; the files required for its content type; and the document and revision number agreeing across the manifest, `nodes.json`, `changes.json`, the XML metadata and the package listing.
+- **Effective date from the manifest.** Team A sets the effective date when a revision is published and stores `content.xml` unchanged, so the manifest's date is used. The date inside the XML is kept for reference.
 - **Download policies.** `automatic` packages are installed during the sync cycle; `user` packages wait until a pilot requests them.
 - **Installation** goes through the same XML or PDF ingestion as local files, in one transaction with staged files. It is idempotent: the same package again changes nothing, and different text under an installed revision number is refused.
 - **Idempotent acknowledgment.** Acknowledgment is sent only after a successful installation and retried on later cycles without reinstalling. Team A answers 201 the first time and 200 afterwards. A revision Team A reports as not released to this consumer is not retried until it appears in the packages list.
-- **Metadata-only `contentVersion` refresh.** When Team A changes only markings, the SSI and compliance markings are refreshed without re-ingesting the content, so annotations are untouched.
+- **Metadata-only `contentVersion` refresh.** When Team A changes only markings, the SSI and compliance markings are refreshed without re-ingesting the content, so annotations are untouched. This is validated with simulated responses only: Team A's system allows marking changes only before publication, so the scenario cannot occur live. In the live run, SSI markings arrived with the published revision and were shown per topic.
 - **Synchronization locking.** A lease in the database stops two sync cycles from overlapping, and a crashed holder's lease expires. A pilot's download request during a cycle gets 409, with "try again in a minute".
 - **File-based fallback.** Release package files delivered outside the API are installed with `manage.py udl_import`, with the same checks, and acknowledged once the API is reachable.
 - **Errors and retries.** Network and server errors are retried with backoff; authentication errors are not. Failed installations are retried a limited number of times and reported.
@@ -557,6 +558,7 @@ pilot-efb/
 │   │                            browser-test settings
 │   ├── documents/               Core application
 │   │   ├── xml_*.py, ingestion.py           XML validation, extraction, normalization, ingestion
+│   │   ├── schema/udl-fltpub.xsd            Team A's authoritative schema, used for validation
 │   │   ├── pdf_rendition.py, pdf_only.py    PDF outline mapping; PDF-only ingestion
 │   │   ├── views.py, access.py              Read API and access control
 │   │   ├── auth_*.py, permissions.py        Sign-in, signed tokens, write permissions
@@ -704,7 +706,7 @@ Settings are read from environment variables; Django does not load `.env` files 
 
 ## Testing and validation
 
-Results for the final integrated code, merged to `main` at `2695921` and tested at `632f486` (identical files), from a fresh clone of `main` and in GitHub Actions:
+Results for the live-integration code (`main` plus the two integration fixes on `integration/team-a-live`), run on 30 November 2026:
 
 | Test suite | Result |
 |---|---:|
@@ -716,9 +718,31 @@ Results for the final integrated code, merged to `main` at `2695921` and tested 
 | TypeScript validation | Passed |
 | Production build | Passed |
 | GitHub Actions CI | Passed |
-| Clean-clone startup | Verified |
+| Live Team A acceptance tests | 14 of 14 passed |
 
 The backend suite runs on both database engines. That makes **615 distinct test cases** (425 + 138 + 38 + 14) and **1,040 test executions** across the five suite runs.
+
+**Live integration acceptance**
+
+On 30 November 2026, Pilot EFB was connected to Team A's running system (branch `add/fixes`, commit `23e6090`) and the 14 formal acceptance tests of the integration specification were run against it. All 14 passed:
+
+| # | Test | Result |
+|---|---|---|
+| 1–3 | Consumer identity; anonymous and invalid tokens refused with 401; events with a persisted cursor | Passed |
+| 4–5 | Automatic download, SHA-256 verification, installation and delivery acknowledgment (201, then 200 on repeat) | Passed |
+| 6 | Acknowledging a revision not released to Pilot EFB is refused with 404 | Passed |
+| 7 | A revision published and released live is picked up from its event, installed and acknowledged within one polling cycle | Passed |
+| 8 | A user-download package waits until a pilot requests it | Passed |
+| 9 | Revision comparison matches the client's answer keys on all seven lists | Passed |
+| 10 | The four annotation cases (unchanged, changed, moved, removed) | Passed |
+| 11 | The seven dated deep links, and refusal for a pilot of another fleet | Passed |
+| 12 | A note on removed content is listed with its original text | Passed |
+| 13 | A form submitted as the signed-in pilot arrives in the recipient's inbox with its answers | Passed |
+| 14 | File fallback, including a package file from Team A's own outbox; a later API release is linked without reinstalling or acknowledging twice | Passed |
+
+The run also covered fleet authorization, XML and PDF-only reading, current and upcoming revisions, SSI topic markings, compliance tags (accepted through the authoritative XSD), offline reading and reconnection synchronization. It found two defects on the Pilot EFB side, both fixed and covered by tests: the schema did not accept Team A's `compliance` attribute, and the installer required the XML's effective date to equal the date chosen at publication.
+
+**Formal live acceptance and the simulated metadata-refresh scenario.** The 14 tests above ran against Team A's live system. Refreshing the SSI or compliance markings of an already published revision through `contentVersion`, without a new package, is a supplementary scenario. Team A's system allows marking changes only before publication, so this scenario cannot occur live; it is validated with simulated responses in `backend/udl_integration/tests/`.
 
 **Commands**
 
@@ -751,10 +775,11 @@ Set `E2E_PYTHON` to the back end's virtual-environment interpreter if `python3` 
 
 **Scope of validation**
 
-- **Synthetic portal testing.** The integration adapter is tested against mocked Team A responses and synthetic release packages, and the forms workflow against a stand-in portal (`frontend/e2e-auth/fake_portal.py`).
+- **Live integration testing.** The 14 formal acceptance tests ran against Team A's live system, as described above.
+- **Synthetic portal testing.** The automated suites test the integration adapter against mocked Team A responses and synthetic release packages, and the forms workflow against a stand-in portal (`frontend/e2e-auth/fake_portal.py`).
 - **Desktop browser testing.** The browser suites run in desktop Chrome through Playwright.
 - **Responsive viewport testing.** Layouts were checked at iPad viewport sizes in desktop Chrome.
-- **Not part of this validation:** testing on a physical iPad, for which the procedure is [docs/IPAD_ACCEPTANCE_CHECKLIST.md](docs/IPAD_ACCEPTANCE_CHECKLIST.md), and validation against Team A's live system, for which the procedure and acceptance tests are [docs/team-a-live-runbook.md](docs/team-a-live-runbook.md).
+- **Not part of this validation:** testing on a physical iPad, for which the procedure is [docs/IPAD_ACCEPTANCE_CHECKLIST.md](docs/IPAD_ACCEPTANCE_CHECKLIST.md). The prototype is not production-ready, and SSI topics are marked, not restricted.
 
 ## Engineering principles
 
@@ -787,6 +812,7 @@ Set `E2E_PYTHON` to the back end's virtual-environment interpreter if `python3` 
 | Offline architecture | [docs/OFFLINE.md](docs/OFFLINE.md) |
 | Team A integration adapter | [docs/team-a-integration.md](docs/team-a-integration.md) |
 | Team A live integration runbook and acceptance tests | [docs/team-a-live-runbook.md](docs/team-a-live-runbook.md) |
+| Integrated demonstration setup (both systems) | [docs/DEMO_RUNBOOK.md](docs/DEMO_RUNBOOK.md) |
 | Physical iPad test procedure | [docs/IPAD_ACCEPTANCE_CHECKLIST.md](docs/IPAD_ACCEPTANCE_CHECKLIST.md) |
 | Project status and delivery history | [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) |
 | Engineering rules | [docs/PROJECT_RULES.md](docs/PROJECT_RULES.md) |
