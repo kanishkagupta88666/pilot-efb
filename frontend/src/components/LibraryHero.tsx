@@ -34,8 +34,9 @@ export function LibraryHero() {
   return (
     <header className="library-hero">
       <div className="library-hero__text">
-        <p className="library-hero__greeting">{greeting(new Date().getHours())}</p>
-        {AUTH_ENABLED && user && <p className="library-hero__welcome">{welcomeMessage(user)}</p>}
+        <p className="library-hero__greeting">
+          {AUTH_ENABLED && user ? welcomeMessage(user) : greeting(new Date().getHours())}
+        </p>
         <h1>Document library</h1>
         <p className="library-hero__intro">Choose a manual revision to read.</p>
       </div>
