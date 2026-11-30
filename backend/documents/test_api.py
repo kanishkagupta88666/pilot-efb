@@ -1,3 +1,4 @@
+from zoneinfo import ZoneInfo
 from datetime import date
 import json
 from types import SimpleNamespace
@@ -338,14 +339,15 @@ class RevisionStatusTests(SimpleTestCase):
         self.assertEqual(statuses, {1: "upcoming", 2: "upcoming"})
         self.assertEqual(revision_status.derive_statuses([], FIXED_TODAY), {})
 
-    def test_date_provider_reads_the_django_local_date(self):
+    def test_date_provider_reads_the_chicago_local_date(self):
+        # Effective dates change at midnight America/Chicago (integration spec 5.2).
         with patch(
             "documents.revision_status.timezone.localdate",
             return_value=date(2031, 2, 3),
         ) as localdate:
             self.assertEqual(revision_status.current_date(), date(2031, 2, 3))
 
-        localdate.assert_called_once_with()
+        localdate.assert_called_once_with(timezone=ZoneInfo("America/Chicago"))
 
 
 class DocumentLibraryApiTests(ApiAssertionsMixin, APITestCase):

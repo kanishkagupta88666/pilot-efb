@@ -12,3 +12,4 @@ db.sqlite3
 test-results/
 playwright-report/
 auth_data/
+backend/udl_store/
