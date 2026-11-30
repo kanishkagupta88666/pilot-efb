@@ -7,10 +7,10 @@
  * replaces the local copy (the newer ``updatedAt`` wins on the server). That
  * is also how annotations made on another device arrive here.
  *
- * Annotations belong to the signed-in account when there is one (the server
- * takes the owner from the sign-in token, never from the request body), and
- * otherwise to the name set on the device (see deviceIdentity). Without
- * either they stay on this device only until one is set.
+ * With sign-in on, annotations belong to the signed-in account (the server
+ * takes the owner from the sign-in token, never from the request body); each
+ * account sees and syncs only its own. Without sign-in, they belong to the
+ * name set on the device (see deviceIdentity).
  *
  * The unsynced flag makes the store its own outbox: changes wait on the
  * device and are sent on reconnect, on return to the app, after sign-in and
@@ -39,10 +39,18 @@ export function ownerKey(name: string): string {
   return name.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
 }
 
-/** The owner's display name: the signed-in account, else the device's name. */
+/**
+ * The owner's display name.
+ *
+ * With sign-in on, only the account whose session is on this device (even an
+ * expired one, so a pilot keeps their notes for emergency reading). After
+ * sign-out there is no owner: the last pilot's notes are hidden from whoever
+ * uses the device next, and nothing new is attributed to them. Without
+ * sign-in, the name set on the device.
+ */
 function ownerName(): string {
-  const session = AUTH_ENABLED ? readSession() : null;
-  return session?.user.employeeId ?? getProfile().name;
+  if (AUTH_ENABLED) return readSession()?.user.employeeId ?? "";
+  return getProfile().name;
 }
 
 function currentOwner(): string {

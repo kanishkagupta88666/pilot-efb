@@ -6,6 +6,12 @@ export const statusLabels: Record<RevisionStatus, string> = {
   superseded: "Superseded",
 };
 
+/** The revision's name: the admin portal's date label when it has one, else its number. */
+export function revisionName(revision: Pick<DocumentRevision, "revision" | "metadata">): string {
+  const label = revision.metadata?.label;
+  return label ? `${label} (Rev ${revision.revision})` : `Rev ${revision.revision}`;
+}
+
 export function RevisionStatusChip({ status }: { status: RevisionStatus }) {
   return <span className={`status-chip status-chip--${status}`}>{statusLabels[status]}</span>;
 }
@@ -28,7 +34,7 @@ export function RevisionSelector({
   if (revisions.length <= 1) {
     return (
       <p className="revision-status">
-        {selected ? `Revision ${selected.revision}` : "Revision unavailable"}
+        {selected ? (selected.metadata?.label ? revisionName(selected) : `Revision ${selected.revision}`) : "Revision unavailable"}
       </p>
     );
   }
@@ -43,7 +49,7 @@ export function RevisionSelector({
         {!selected && <option value="">Select revision</option>}
         {revisions.map((revision) => (
           <option key={revision.revision} value={revision.revision}>
-            {revision.revision}
+            {revision.metadata?.label ? revisionName(revision) : revision.revision}
           </option>
         ))}
       </select>

@@ -572,6 +572,7 @@ export function ApiReader() {
         revisions={pageData.revisions}
       />
       <TopicHeader
+        ssi={topicData.status === "ready" && topicData.topic.ssi === true}
         effectiveDate={metadata.effectiveDate}
         id={headingTopic === selectedOutlineTopic ? undefined : headingTopic?.id}
         number={headingTopic && displayNumber(headingTopic.number, headingTopic.title)}

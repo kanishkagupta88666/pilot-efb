@@ -13,6 +13,7 @@ export function TopicHeader({
   effectiveDate,
   revisionSelector,
   status,
+  ssi = false,
   children,
 }: {
   number?: string;
@@ -24,6 +25,8 @@ export function TopicHeader({
   revisionSelector: ReactNode;
   /** Status of the revision on screen, shown once beside the revision number. */
   status?: RevisionStatus;
+  /** The admin portal marked this topic Sensitive Security Information. */
+  ssi?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -32,6 +35,11 @@ export function TopicHeader({
         {number && <span className="topic-number">{number}</span>}{" "}
         {title}
       </h1>
+      {ssi && (
+        <p className="ssi-marking" role="note">
+          <strong>SSI</strong> Sensitive security information. Handle and share only as your procedures allow.
+        </p>
+      )}
       <div className="revision-details">
         {revisionSelector}
         {status && <RevisionStatusChip status={status} />}

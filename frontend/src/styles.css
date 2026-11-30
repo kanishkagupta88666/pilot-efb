@@ -4489,3 +4489,35 @@ button.pdf-mark__badge {
   font-size: 0.75rem;
   white-space: nowrap;
 }
+
+/* Admin portal SSI marking (Team A spec 5.2): text on a tint, never colour alone. */
+.ssi-marking {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 6px;
+  background: #fff2d1;
+  color: #6b4a00;
+  font-size: 0.875rem;
+}
+
+.admin-portal-releases {
+  margin: 1.5rem 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border, #d0d7de);
+  border-radius: 12px;
+}
+.admin-portal-releases ul {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+.admin-portal-releases li {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0;
+}

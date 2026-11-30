@@ -1,3 +1,4 @@
+import { AdminPortalReleases } from "./AdminPortalReleases";
 import { AUTH_ENABLED } from '../auth/runtime';
 import { readSession } from '../auth/session';
 import { useEffect, useState } from "react";
@@ -240,6 +241,7 @@ export function ApiDocumentLibrary() {
       ) : (
         <LibraryContent documents={documents} />
       )}
+      {AUTH_ENABLED && <AdminPortalReleases onInstalled={() => setAttempt((value) => value + 1)} />}
       <OfflinePanel />
     </LibraryFrame>
   );

@@ -13,12 +13,14 @@ export function readSession(): Session | null {
 export function saveSession(session: Session): boolean {
   if (!isSession(session)) return false;
   transientSession = session;
-  // Lets notes saved while signed out sync now (utils/annotationStore.ts).
-  const announce = () => { try { window.dispatchEvent(new Event('efb-signed-in')); } catch { /* no window in tests */ } };
+  // Starts a sync of this account's notes and shows them (utils/annotationStore.ts).
+  const announce = () => { try { window.dispatchEvent(new Event('efb-signed-in')); window.dispatchEvent(new Event('pilot-efb-profile')); } catch { /* no window in tests */ } };
   try { localStorage.setItem(KEY, JSON.stringify(session)); transientSession = null; announce(); return true; } catch { announce(); return false; }
 }
 export function clearSession(): boolean {
-  try { localStorage.removeItem(KEY); transientSession = null; return true; } catch { return false; }
+  // Hides the signed-out account's notes everywhere they are shown.
+  const announce = () => { try { window.dispatchEvent(new Event('pilot-efb-profile')); } catch { /* no window in tests */ } };
+  try { localStorage.removeItem(KEY); transientSession = null; announce(); return true; } catch { return false; }
 }
 export function isExpired(session: Session, now = Date.now()): boolean { return Date.parse(session.expiresAt) <= now; }
 export function safeReturnPath(value: string | null): string {

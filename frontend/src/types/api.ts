@@ -14,6 +14,8 @@ export interface DocumentMetadata {
   owner: string;
   changeSummary: string;
   classification: string;
+  /** Date-based name from the admin portal, e.g. "01 DEC 2026" (Team A spec 5.2). */
+  label?: string;
   /** "pdf-only" for documents read from a PDF with no XML source. */
   source?: string;
   /** True when node IDs were derived from the PDF rather than supplied by the client. */
@@ -148,6 +150,8 @@ export interface TopicContentResponse {
   topic: Topic & {
     chapterId: string;
     sectionId: string;
+    /** Present and true only when the admin portal marked the topic SSI. */
+    ssi?: boolean;
     blocks: ContentBlock[];
   };
 }
