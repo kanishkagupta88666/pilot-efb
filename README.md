@@ -270,15 +270,16 @@ Not yet built: search, annotations, revision comparison, dark mode, offline stor
 
 ## Testing and validation
 
-Results from the run performed while writing this documentation (macOS, Python 3.14.0, Node.js 22.23.3):
+Results on the final integration branch, 30 November 2026 (macOS, Python 3.14):
 
 | Suite | Command | Result |
 |---|---|---|
-| Backend | `python backend/manage.py test documents` | 121 tests passed |
-| Frontend | `npm test` | 10 tests passed |
+| Backend | `cd backend && python manage.py test` | 372 tests passed |
+| Frontend unit | `npm test` | 124 tests passed |
+| Browser | `npm run test:e2e` | 38 tests passed |
 | Type check | `npx tsc -b` | No errors |
 | Production build | `npm run build` | Succeeded |
-| Manual smoke test | `migrate`, `ingest_xml` for all eight sample manuals, then `curl` against each endpoint | All ingested and served as documented |
+| Django checks | `manage.py check`, `manage.py makemigrations --check` | No issues, no missing migrations |
 
 - **Backend tests** (`backend/documents/tests.py`, `backend/documents/test_api.py`) cover each pipeline step against the real FM-S100 Rev 2 file, failure and rollback paths, database constraints, every endpoint and error code, query counts and response shapes against the contract sample.
 - **Frontend tests** (`frontend/src/App.test.tsx`) cover the library, navigation, each block type, checklist interaction, deep-link scroll and highlight, and cross-reference links, all against mock data.
