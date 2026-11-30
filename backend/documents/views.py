@@ -170,6 +170,29 @@ def _get_current_version(doc_id: str) -> DocumentVersion:
     )
 
 
+# The XML <meta> order (documents/xml_metadata.py). PostgreSQL's jsonb does not
+# keep key order, so metadata is served in this order on every database.
+_METADATA_ORDER = (
+    "docId",
+    "title",
+    "docType",
+    "applicability",
+    "revision",
+    "revisionDate",
+    "effectiveDate",
+    "owner",
+    "changeSummary",
+    "classification",
+)
+
+
+def _metadata(version: DocumentVersion) -> dict:
+    metadata = version.metadata if isinstance(version.metadata, dict) else {}
+    ordered = {key: metadata[key] for key in _METADATA_ORDER if key in metadata}
+    ordered.update((key, value) for key, value in metadata.items() if key not in ordered)
+    return ordered
+
+
 def _document_identity(document: Document) -> dict[str, str]:
     return {
         "id": document.id,
@@ -213,7 +236,7 @@ def document_library(request):
                         "revisionDate": version.revision_date.isoformat(),
                         "effectiveDate": version.effective_date.isoformat(),
                         "status": statuses[version.revision],
-                        "metadata": version.metadata,
+                        "metadata": _metadata(version),
                     }
                     for version in versions
                 ],
@@ -269,7 +292,7 @@ def _navigation_payload(version: DocumentVersion) -> dict:
         "document": _document_identity(version.document),
         "version": {
             "revision": version.revision,
-            "metadata": version.metadata,
+            "metadata": _metadata(version),
         },
         "chapters": chapters,
     }
