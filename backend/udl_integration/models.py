@@ -68,6 +68,8 @@ class ReleasedPackage(models.Model):
     doc_id = models.CharField(max_length=128)
     revision_number = models.IntegerField()
     title = models.CharField(max_length=500, blank=True)
+    # The document's applicability from GET /api/public/documents/, for fleet access.
+    applicability = models.CharField(max_length=128, blank=True)
     label = models.CharField(max_length=64, blank=True)
     effective_date = models.DateField(null=True, blank=True)
     download = models.CharField(max_length=16, blank=True)

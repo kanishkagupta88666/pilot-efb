@@ -33,11 +33,10 @@ def _visible_doc(request):
     """A test for doc IDs this caller may see, by documents/access.py.
 
     Management and administrators see every package and event. A pilot sees
-    those for documents with an installed revision in the pilot's fleet (or
-    for all fleets), so a new revision of a manual the pilot already reads is
-    visible before it is installed. The portal's package list carries no
-    applicability, so a manual never installed here stays hidden from pilots
-    until an administrator installs it.
+    those for documents in the pilot's fleet (or for all fleets), judged by
+    the installed revisions and by the applicability the portal's documents
+    list gave for the package. A package with neither stays hidden from
+    pilots.
     """
     reader = access.reader_for(request)
     if reader.all_fleets:
@@ -47,10 +46,11 @@ def _visible_doc(request):
     def visible(doc_id: str) -> bool:
         if doc_id not in seen:
             installed = DocumentVersion.objects.filter(document_id=doc_id).only("metadata")
-            seen[doc_id] = any(
-                access.can_read_applicability(reader, access.version_applicability(version))
-                for version in installed
+            values = [access.version_applicability(version) for version in installed]
+            values += ReleasedPackage.objects.filter(doc_id=doc_id).exclude(applicability="").values_list(
+                "applicability", flat=True
             )
+            seen[doc_id] = any(access.can_read_applicability(reader, value) for value in values)
         return seen[doc_id]
 
     return visible

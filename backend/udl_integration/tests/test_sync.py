@@ -31,6 +31,7 @@ class FakePortal:
     def __init__(self):
         self.event_pages = []  # list of (events, next) or exceptions
         self.package_list = []
+        self.document_list = []
         self.zips = {}
         self.delivered = {}
         self.calls = []
@@ -43,6 +44,9 @@ class FakePortal:
         if isinstance(page, Exception):
             raise page
         return page
+
+    def documents(self):
+        return self.document_list
 
     def packages(self):
         self.calls.append(("packages",))
@@ -294,6 +298,25 @@ class FleetVisibilityTests(TempStoreMixin, APITestCase):
         self.assertEqual(self.listed(fleet_pilot("one", "fleet_1")), ([21, 22], [21]))
         self.assertEqual(self.listed(fleet_pilot("two", "fleet_2")), ([], []))
         self.assertEqual(self.listed(manager("boss")), ([21, 22], [21]))
+
+    def test_an_uninstalled_manual_uses_the_portals_applicability(self):
+        portal = FakePortal()
+        portal.document_list = [{"docId": DOC, "applicability": "SAMPLE-200"}]
+        ReleasedPackage.objects.all().delete()
+        DocumentVersion.objects.all().delete()
+        portal.offer(31, 1, xml_package(1, "2026-07-15"), download="user")
+        sync.run_cycle(portal)
+        self.assertEqual(ReleasedPackage.objects.get().applicability, "SAMPLE-200")
+        self.assertEqual(self.listed(fleet_pilot("two", "fleet_2"))[0], [31])
+        self.assertEqual(self.listed(fleet_pilot("one", "fleet_1"))[0], [])
+
+    def test_without_the_documents_list_an_uninstalled_manual_stays_hidden(self):
+        ReleasedPackage.objects.all().delete()
+        DocumentVersion.objects.all().delete()
+        portal = FakePortal()
+        portal.offer(32, 1, xml_package(1, "2026-07-15"), download="user")
+        sync.run_cycle(portal)
+        self.assertEqual(self.listed(fleet_pilot("one", "fleet_1"))[0], [])
 
     def test_a_pilot_cannot_request_another_fleets_package(self):
         self.client.force_authenticate(fleet_pilot("two", "fleet_2"))

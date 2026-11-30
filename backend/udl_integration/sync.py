@@ -105,9 +105,31 @@ def poll_events(client: UdlClient, report: CycleReport | None = None) -> CycleRe
     return report
 
 
+def _applicability_by_document(client: UdlClient, report: CycleReport) -> dict[str, str]:
+    """docId -> applicability from the documents list (spec section 7).
+
+    The package list has no applicability; the pilot app's fleet access needs
+    it for packages not installed yet. If the list cannot be read, packages
+    keep what they had, and pilots do not see uninstalled ones.
+    """
+    try:
+        documents = client.documents()
+    except UdlError as error:
+        report.errors.append(f"Documents: {error}")
+        return {}
+    if not isinstance(documents, list):
+        return {}
+    return {
+        item["docId"]: item["applicability"]
+        for item in documents
+        if isinstance(item, dict) and isinstance(item.get("docId"), str) and isinstance(item.get("applicability"), str)
+    }
+
+
 def refresh_packages(client: UdlClient, report: CycleReport | None = None) -> tuple[CycleReport, list[ReleasedPackage]]:
     report = report or CycleReport()
     body = client.packages()
+    applicability = _applicability_by_document(client, report)
     records = []
     for item in body["packages"]:
         revision_id = item.get("revisionId")
@@ -124,6 +146,7 @@ def refresh_packages(client: UdlClient, report: CycleReport | None = None) -> tu
         if record.revision_id is None:
             record.revision_id = revision_id
         record.title = str(item.get("title") or record.title)
+        record.applicability = applicability.get(doc_id, record.applicability)
         record.label = str(item.get("label") or record.label)
         record.effective_date = _date(item.get("effectiveDate")) or record.effective_date
         record.download = str(item.get("download") or record.download)
