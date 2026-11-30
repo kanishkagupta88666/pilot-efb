@@ -5,6 +5,7 @@ import json
 from django.core.management.base import BaseCommand, CommandError
 
 from udl_integration.client import UdlClient, UdlError
+from udl_integration.locking import SyncBusy
 from udl_integration.models import ReleasedPackage
 from udl_integration.sync import refresh_packages, request_download
 
@@ -23,7 +24,7 @@ class Command(BaseCommand):
             record, report = request_download(revision_id, client)
         except ReleasedPackage.DoesNotExist as error:
             raise CommandError(str(error)) from None
-        except UdlError as error:
+        except (UdlError, SyncBusy) as error:
             raise CommandError(str(error)) from None
         self.stdout.write(json.dumps(report.as_dict(), default=str))
         if record.status != ReleasedPackage.Status.INSTALLED:

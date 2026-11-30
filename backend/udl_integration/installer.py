@@ -116,6 +116,7 @@ def _udl_metadata(package: ReleasePackage, revision_id: int | None, source: str)
         "packageSha256": package.sha256,
         "contentSha256": _sha(package.file("content")) if package.file("content") else None,
         "nodesSha256": _sha(package.file("nodes")) if package.file("nodes") else None,
+        "renditionSha256": _sha(package.file("rendition")) if package.file("rendition") else None,
         "delivery": source,
         "installedAt": timezone.now().isoformat(),
     }
@@ -170,6 +171,8 @@ def install_package(
                     f"{package.doc_id} revision {package.number} is already installed with different content; "
                     "a revision's text never changes once released."
                 )
+            if prior and _same_content(prior, package, existing):
+                return _install_markings_only(package, existing, prior, revision_id, source, root, final_dir, staging)
             _check_order(package, existing)
 
             staging.mkdir(parents=True)
@@ -218,6 +221,50 @@ def install_package(
         _cleanup(staging, staged_pdf, final_dir if final_dir.exists() and not _committed(package) else None, moved_pdf)
         raise InstallError(f"Installation failed and was rolled back: {error}") from error
     return InstallResult(version, record, already_installed=False)
+
+
+def _same_content(prior: dict, package: ReleasePackage, existing: DocumentVersion) -> bool:
+    """True when only markings differ: same text, same PDF, same effective date."""
+    content = package.file("content")
+    rendition = package.file("rendition")
+    if "renditionSha256" not in prior:
+        return False  # installed before PDF checksums were kept: reinstall to be sure
+    return (
+        prior.get("contentSha256") == (_sha(content) if content else None)
+        and prior.get("renditionSha256") == (_sha(rendition) if rendition else None)
+        and existing.effective_date == package.effective_date
+        and package.content_format == prior.get("contentFormat")
+    )
+
+
+def _install_markings_only(package, existing, prior, revision_id, source, root, final_dir, staging) -> "InstallResult":
+    """A re-released revision whose text and PDF are unchanged: update metadata, keep content rows.
+
+    Runs inside the caller's transaction; the new package folder is moved into
+    place last and the old folder kept until the transaction commits.
+    """
+    staging.mkdir(parents=True)
+    for name, content in package.files.items():
+        (staging / name).write_bytes(content)
+    metadata = dict(existing.metadata or {})
+    udl = {**_udl_metadata(package, revision_id or prior.get("revisionId"), source), "files": _relative(final_dir)}
+    udl["installedAt"] = prior.get("installedAt") or udl["installedAt"]
+    udl["markingsRefreshedAt"] = timezone.now().isoformat()
+    metadata[STORE_KEY] = udl
+    metadata["label"] = package.revision["label"]
+    existing.metadata = metadata
+    existing.save(update_fields=("metadata",))
+    record = _record(package, existing, revision_id, source, already=True)
+    final_dir.parent.mkdir(parents=True, exist_ok=True)
+    if final_dir.exists():
+        shutil.rmtree(final_dir)
+    staging.rename(final_dir)
+    old_folder = prior.get("files")
+    if old_folder and old_folder != udl["files"]:
+        old_path = (PROJECT_ROOT / old_folder).resolve()
+        if root in old_path.parents:
+            transaction.on_commit(lambda: shutil.rmtree(old_path, ignore_errors=True))
+    return InstallResult(existing, record, already_installed=False)
 
 
 def _committed(package: ReleasePackage) -> bool:

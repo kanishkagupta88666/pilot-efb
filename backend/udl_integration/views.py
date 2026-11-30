@@ -18,7 +18,9 @@ from documents.models import DocumentVersion
 from documents.api_errors import AUTHENTICATION_REQUIRED, FEATURE_DISABLED, ApiError
 from documents.permissions import AUTHENTICATION
 from udl_integration import forms as form_rules
-from udl_integration import sync
+from udl_integration import locking, sync
+from udl_integration.locking import SyncBusy
+from udl_integration.markings import stale_markings
 from udl_integration.client import (
     UdlAuthError,
     UdlBadRequest,
@@ -114,6 +116,8 @@ def status(request):
         "lastEventsPoll": (sync.SyncCursor.objects.filter(name=sync.EVENTS_CURSOR).values_list("updated_at", flat=True).first()),
         "packages": counts,
         "acknowledgmentsPending": ReleasedPackage.objects.filter(status="installed", acknowledged_at=None).exclude(revision_id=None).count(),
+        "syncRunning": bool((locking.holder() or {}).get("expired") is False),
+        "staleMarkings": sum(1 for version in DocumentVersion.objects.only("metadata") if stale_markings(version)),
     })
 
 
@@ -153,6 +157,8 @@ def request_download(request, revision_id: int):
         record, report = sync.request_download(revision_id)
     except ReleasedPackage.DoesNotExist as error:
         raise ApiError(404, "not_found", str(error)) from None
+    except SyncBusy:
+        raise ApiError(409, "sync_in_progress", "A synchronization with the admin portal is running; try again in a minute.") from None
     except UdlError as error:
         raise ApiError(503, "portal_unavailable", "The admin portal could not be reached; try again later.") from error
     code = 200 if record.status == ReleasedPackage.Status.INSTALLED else 502
