@@ -1,6 +1,6 @@
+import json
 import os
 from pathlib import Path
-import os
 
 from config.database import database_settings
 
@@ -83,12 +83,42 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 #EFB Authentication Settings
 EFB_SESSION_DAYS = int(os.environ.get("EFB_SESSION_DAYS", "30"))
 
+# Read access (documents/access.py). Enforced on the server for every read
+# endpoint; the frontend never decides who sees what.
+#
+# Unsigned reads are refused unless EFB_READING_REQUIRES_SIGN_IN is "0". Turning
+# it off serves every fleet to anonymous callers: only for the browser
+# regression tests and offline demos with synthetic data.
+EFB_READING_REQUIRES_SIGN_IN = os.environ.get(
+    "EFB_READING_REQUIRES_SIGN_IN", "1"
+).strip().lower() not in {"0", "false", "no", "off"}
+# Account fleet -> XML <applicability> value. Documents marked ALL are for
+# every fleet. Override with JSON, e.g. '{"fleet_1": "SAMPLE-100"}'.
+EFB_FLEET_APPLICABILITY = json.loads(
+    os.environ.get(
+        "EFB_FLEET_APPLICABILITY",
+        '{"fleet_1": "SAMPLE-100", "fleet_2": "SAMPLE-200"}',
+    )
+)
+# Roles that may open superseded revisions. Comma-separated.
+EFB_HISTORY_ROLES = tuple(
+    role.strip()
+    for role in os.environ.get("EFB_HISTORY_ROLES", "admin").split(",")
+    if role.strip()
+)
+# While a released revision is not yet effective: "show-upcoming" lists it as
+# upcoming next to the current one (Team A specification v1.0); "current-only"
+# hides it from readers without history access until its effective date.
+EFB_OVERLAP_POLICY = os.environ.get("EFB_OVERLAP_POLICY", "show-upcoming").strip()
+if EFB_OVERLAP_POLICY not in {"show-upcoming", "current-only"}:
+    raise ValueError("EFB_OVERLAP_POLICY must be show-upcoming or current-only.")
+
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "DEFAULT_AUTHENTICATION_CLASSES": [],
-    # Reading is open (synthetic data). Endpoints that write set their own
-    # authentication and permission classes; see documents/permissions.py.
+    # Each endpoint sets its own authentication: read views check access in
+    # documents/access.py, writes use documents/permissions.py.
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
     "EXCEPTION_HANDLER": "documents.api_errors.api_exception_handler",
 }
@@ -102,3 +132,6 @@ def _flag(name: str) -> bool:
 EFB_AUTHORING_ENABLED = _flag("EFB_AUTHORING_ENABLED")
 EFB_ANNOTATION_SYNC_ENABLED = _flag("EFB_ANNOTATION_SYNC_ENABLED")
 EFB_DEVICE_AUDIT_ENABLED = _flag("EFB_DEVICE_AUDIT_ENABLED")
+
+# Content tests run with open reading; access tests switch sign-in back on.
+TEST_RUNNER = "config.test_runner.EfbTestRunner"

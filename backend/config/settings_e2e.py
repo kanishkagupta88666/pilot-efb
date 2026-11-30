@@ -15,3 +15,6 @@ DATABASES = {
         "NAME": os.environ["EFB_E2E_DB"],
     }
 }
+
+# The browser regression tests read without signing in.
+EFB_READING_REQUIRES_SIGN_IN = False

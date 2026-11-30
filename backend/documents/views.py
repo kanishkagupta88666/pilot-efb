@@ -1,13 +1,16 @@
 import re
 
 from django.db.models import Prefetch
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, JsonResponse
 from django.views.decorators.gzip import gzip_page
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, authentication_classes
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.request import Request
 from rest_framework.response import Response
 
-from documents import pdf_rendition, revision_diff, revision_status, search
+from documents import access, pdf_rendition, revision_diff, revision_status, search
 from documents.api_errors import (
+    AUTHENTICATION_REQUIRED,
     DOCUMENT_NOT_FOUND,
     INVALID_REQUEST,
     NO_CURRENT_REVISION,
@@ -18,9 +21,11 @@ from documents.api_errors import (
     REVISION_NOT_FOUND,
     UNSUPPORTED_NODE_TYPE,
     ApiError,
+    error_body,
 )
 from documents.ingestion import DocumentTreeIntegrityError, validate_version_tree
 from documents.models import ContentAnchor, Document, DocumentNode, DocumentVersion
+from documents.permissions import AUTHENTICATION
 
 READ_METHODS = ["GET", "HEAD"]
 _REVISION_PATTERN = re.compile(r"0|[1-9][0-9]*")
@@ -72,6 +77,44 @@ def _get_version(doc_id: str, revision: str) -> DocumentVersion:
     )
 
 
+def _document_not_found() -> ApiError:
+    return ApiError(404, DOCUMENT_NOT_FOUND, "The document does not exist.")
+
+
+def _revision_not_found() -> ApiError:
+    return ApiError(
+        404,
+        REVISION_NOT_FOUND,
+        "The revision is not available for this document.",
+    )
+
+
+def _check_document(reader: access.Reader, doc_id: str) -> None:
+    """Refuse a document the reader may not open at all, as if it did not exist."""
+    _require_well_formed(doc_id, "document ID")
+    if not access.can_read_document_id(reader, doc_id):
+        raise _document_not_found()
+
+
+def _get_readable_version(request, doc_id: str, revision: str) -> DocumentVersion:
+    """The requested revision, if the caller may open it (see documents/access.py)."""
+    reader = access.reader_for(request)
+    _check_document(reader, doc_id)
+    version = _get_version(doc_id, revision)
+    if not access.can_read_version(reader, version):
+        raise _revision_not_found()
+    return version
+
+
+def _get_readable_current_version(request, doc_id: str) -> DocumentVersion:
+    reader = access.reader_for(request)
+    _check_document(reader, doc_id)
+    version = _get_current_version(doc_id)
+    if not access.can_read_version(reader, version):
+        raise _document_not_found()
+    return version
+
+
 def _get_current_version(doc_id: str) -> DocumentVersion:
     """Return the document's current revision, as the library reports it."""
     _require_well_formed(doc_id, "document ID")
@@ -107,7 +150,9 @@ def _document_identity(document: Document) -> dict[str, str]:
 
 
 @api_view(READ_METHODS)
+@authentication_classes(AUTHENTICATION)
 def document_library(request):
+    reader = access.reader_for(request)
     # Document ID order is only a stable placeholder: the source/manifest order
     # the contract asks for is not stored anywhere yet. The IDs are sorted here
     # by code point, because a database orders text by its own collation and
@@ -124,8 +169,12 @@ def document_library(request):
     today = revision_status.current_date()
     summaries = []
     for document in documents:
-        versions = list(document.versions.all())
-        statuses = revision_status.derive_statuses(versions, today)
+        all_versions = list(document.versions.all())
+        statuses = revision_status.derive_statuses(all_versions, today)
+        versions = access.visible_versions(reader, all_versions, today)
+        # A document with no revisions yet is listed only to full-access readers.
+        if not versions and (all_versions or not reader.full_access):
+            continue
         summaries.append(
             {
                 **_document_identity(document),
@@ -187,8 +236,9 @@ def _navigation_payload(version: DocumentVersion) -> dict:
 
 
 @api_view(READ_METHODS)
+@authentication_classes(AUTHENTICATION)
 def navigation(request, doc_id: str, revision: str):
-    return Response(_navigation_payload(_get_version(doc_id, revision)))
+    return Response(_navigation_payload(_get_readable_version(request, doc_id, revision)))
 
 
 def _topic_parents(
@@ -215,9 +265,10 @@ def _topic_parents(
 
 
 @api_view(READ_METHODS)
+@authentication_classes(AUTHENTICATION)
 def topic_content(request, doc_id: str, revision: str, topic_id: str):
     _require_well_formed(topic_id, "node ID")
-    version = _get_version(doc_id, revision)
+    version = _get_readable_version(request, doc_id, revision)
     node = (
         DocumentNode.objects.select_related("parent__parent")
         .filter(version=version, node_id=topic_id)
@@ -262,6 +313,7 @@ def _topic_payload(version: DocumentVersion, node: DocumentNode) -> dict:
 
 @gzip_page
 @api_view(READ_METHODS)
+@authentication_classes(AUTHENTICATION)
 def offline_package(request, doc_id: str, revision: str):
     """Everything the reader needs to open one revision without a network.
 
@@ -271,7 +323,7 @@ def offline_package(request, doc_id: str, revision: str):
     the pdf/ endpoint. A released revision never changes, so the device can
     keep this until the revision is withdrawn.
     """
-    version = _get_version(doc_id, revision)
+    version = _get_readable_version(request, doc_id, revision)
     navigation_payload = _navigation_payload(version)
     topics = (
         DocumentNode.objects.select_related("parent__parent")
@@ -319,7 +371,11 @@ def _first_topic(node: DocumentNode, version: DocumentVersion) -> DocumentNode |
     )
 
 
-def _node_not_found(version: DocumentVersion, node_id: str) -> ApiError:
+def _node_not_found(
+    version: DocumentVersion,
+    node_id: str,
+    reader: access.Reader = access.OPEN_READER,
+) -> ApiError:
     """Build the not-found error, naming other revisions that hold the ID.
 
     Other revisions are read only to describe the failure. The request is
@@ -339,11 +395,21 @@ def _node_not_found(version: DocumentVersion, node_id: str) -> ApiError:
             flat=True,
         )
     )
+    if revisions and not reader.full_access:
+        # Name only revisions this reader may open.
+        revisions &= {
+            other.revision
+            for other in access.visible_versions(
+                reader,
+                DocumentVersion.objects.filter(document_id=version.document_id),
+            )
+        }
     details = {"availableRevisions": sorted(revisions)} if revisions else None
     return ApiError(404, NODE_NOT_FOUND, _NODE_NOT_FOUND_MESSAGE, details)
 
 
 @api_view(READ_METHODS)
+@authentication_classes(AUTHENTICATION)
 def resolve_node(request, doc_id: str):
     for parameter in ("nodeId", "revision"):
         if len(request.query_params.getlist(parameter)) > 1:
@@ -360,12 +426,12 @@ def resolve_node(request, doc_id: str):
             "The nodeId query parameter is required.",
         )
     _require_well_formed(node_id, "node ID")
+    reader = access.reader_for(request)
+    # Access is checked after the version is selected and before any node lookup.
     if "revision" in request.query_params:
-        version = _get_version(doc_id, request.query_params["revision"])
+        version = _get_readable_version(request, doc_id, request.query_params["revision"])
     else:
-        version = _get_current_version(doc_id)
-    # Access control, once it exists, belongs here: after the version is
-    # selected and before any node lookup.
+        version = _get_readable_current_version(request, doc_id)
 
     node = (
         _without_blocks(DocumentNode.objects.select_related("parent__parent"))
@@ -382,7 +448,7 @@ def resolve_node(request, doc_id: str):
             .first()
         )
         if anchor is None:
-            raise _node_not_found(version, node_id)
+            raise _node_not_found(version, node_id, reader)
         topic, target_type = anchor.topic, anchor.anchor_type
         if (
             topic.node_type != DocumentNode.NodeType.TOPIC
@@ -436,13 +502,28 @@ def _comparison_versions(request, doc_id: str) -> tuple[DocumentVersion, Documen
                 INVALID_REQUEST,
                 f"The {parameter} query parameter must be given only once.",
             )
+    reader = access.reader_for(request)
     if "to" in request.query_params:
-        new = _get_version(doc_id, request.query_params["to"])
+        new = _get_readable_version(request, doc_id, request.query_params["to"])
     else:
-        new = _get_current_version(doc_id)
+        new = _get_readable_current_version(request, doc_id)
 
     if "from" in request.query_params:
         old = _get_version(doc_id, request.query_params["from"])
+        # Without history access, a comparison may start only at a revision
+        # the reader can open or at the one just before the target: that is
+        # the "what changed" view (change bars) every pilot needs.
+        if not access.can_read_version(reader, old):
+            previous = (
+                DocumentVersion.objects.filter(
+                    document_id=doc_id, revision__lt=new.revision
+                )
+                .order_by("-revision")
+                .values_list("revision", flat=True)
+                .first()
+            )
+            if old.revision != previous:
+                raise _revision_not_found()
         if old.revision >= new.revision:
             raise ApiError(
                 400,
@@ -467,12 +548,14 @@ def _comparison_versions(request, doc_id: str) -> tuple[DocumentVersion, Documen
 
 
 @api_view(READ_METHODS)
+@authentication_classes(AUTHENTICATION)
 def revision_changes(request, doc_id: str):
     old, new = _comparison_versions(request, doc_id)
     return Response(revision_diff.compare_versions(old, new))
 
 
 @api_view(READ_METHODS)
+@authentication_classes(AUTHENTICATION)
 def node_changes(request, doc_id: str, node_id: str):
     _require_well_formed(node_id, "node ID")
     old, new = _comparison_versions(request, doc_id)
@@ -487,8 +570,9 @@ def node_changes(request, doc_id: str, node_id: str):
 
 
 @api_view(READ_METHODS)
+@authentication_classes(AUTHENTICATION)
 def pdf_outline(request, doc_id: str, revision: str):
-    version = _get_version(doc_id, revision)
+    version = _get_readable_version(request, doc_id, revision)
     try:
         return Response(pdf_rendition.outline_map(version))
     except pdf_rendition.PdfNotAvailableError as error:
@@ -503,10 +587,20 @@ def pdf_file(request, doc_id: str, revision: str):
     """Serve the rendition itself. Not a DRF view: the body is a PDF, not JSON."""
     if request.method not in READ_METHODS:
         raise Http404
+    # A plain Django view, so the token is checked here with the same classes.
+    drf_request = Request(request, authenticators=[cls() for cls in AUTHENTICATION])
     try:
-        version = _get_version(doc_id, revision)
+        drf_request.user  # noqa: B018 - runs authentication
+        version = _get_readable_version(drf_request, doc_id, revision)
         path = pdf_rendition.version_pdf_path(version)
-    except (ApiError, pdf_rendition.PdfNotAvailableError) as error:
+    except (AuthenticationFailed, ApiError) as error:
+        if isinstance(error, AuthenticationFailed) or error.status_code == 401:
+            return JsonResponse(
+                error_body(AUTHENTICATION_REQUIRED, "Sign in with a valid token to use this endpoint."),
+                status=401,
+            )
+        raise Http404 from error
+    except pdf_rendition.PdfNotAvailableError as error:
         raise Http404 from error
     return FileResponse(path.open("rb"), content_type="application/pdf")
 
@@ -526,6 +620,7 @@ def _query_values(request, name: str) -> set[str]:
 
 
 @api_view(READ_METHODS)
+@authentication_classes(AUTHENTICATION)
 def search_documents(request):
     query = request.query_params.get("q", "")
     if len(query) > _MAX_QUERY_LENGTH:
@@ -551,7 +646,13 @@ def search_documents(request):
     if len(fleets) > 1:
         raise ApiError(400, INVALID_REQUEST, "Only one fleet can be selected.")
 
-    documents = search.published_documents()
+    # A fleet filter can narrow what the reader may see, never widen it.
+    reader = access.reader_for(request)
+    documents = [
+        document
+        for document in search.published_documents()
+        if access.can_read_applicability(reader, document.applicability)
+    ]
     result = search.search(
         query,
         documents,
@@ -568,13 +669,16 @@ def search_documents(request):
 
 @gzip_page
 @api_view(READ_METHODS)
+@authentication_classes(AUTHENTICATION)
 def search_index(request):
     """The searchable text of published revisions, for searching offline."""
+    reader = access.reader_for(request)
     wanted = _query_values(request, "docId")
     documents = [
         document
         for document in search.published_documents()
-        if not wanted or document.doc_id in wanted
+        if (not wanted or document.doc_id in wanted)
+        and access.can_read_applicability(reader, document.applicability)
     ]
     return Response(
         {

@@ -9,6 +9,7 @@ import uuid
 from datetime import date
 from unittest.mock import patch
 
+from django.contrib.auth.models import Group, User
 from django.test import override_settings
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient, APITestCase
@@ -180,6 +181,8 @@ class AuthorizationTests(SecurityTestCase):
             "anchorText": "abc", "note": "", "createdAt": "2026-10-16T09:00:00Z", "updatedAt": "2026-10-16T09:00:00Z",
         }
         pat = self.client_for("pat", ())
+        # FM-S200 is a SAMPLE-200 manual: Pat must be a fleet 2 pilot to annotate it.
+        Group.objects.get_or_create(name="fleet_2")[0].user_set.add(User.objects.get(username="pat"))
         pat.post("/api/annotations/sync/", {"owner": "mallory", "changes": [mine]}, format="json")
         self.assertEqual(Annotation.objects.get().owner, "pat")
         # Someone else naming "pat" as the owner reads nothing of Pat's.

@@ -133,8 +133,14 @@ def _fields(payload: dict) -> dict:
     return fields
 
 
-def sync(owner_name, changes) -> dict:
-    """Apply a device's changes (newest wins) and return all of the owner's annotations."""
+def sync(owner_name, changes, can_read=None) -> dict:
+    """Apply a device's changes (newest wins) and return all of the owner's annotations.
+
+    ``can_read(doc_id)``, when given, limits both directions to documents the
+    account may read: a change to any other document is rejected, and notes
+    on documents the account can no longer read are not returned (they are
+    kept, not deleted).
+    """
     owner = owner_key(owner_name)
     if not isinstance(changes, list):
         raise AnnotationError("changes must be a list.")
@@ -152,6 +158,9 @@ def sync(owner_name, changes) -> dict:
             except (AnnotationError, ValueError) as error:
                 rejected.append({"id": str(payload.get("id", "")), "reason": str(error)})
                 continue
+            if can_read is not None and not can_read(fields["document_id"]):
+                rejected.append({"id": str(annotation_id), "reason": "The document is not available to this account."})
+                continue
             existing = Annotation.objects.select_for_update().filter(pk=annotation_id).first()
             if existing is not None and existing.owner != owner:
                 rejected.append({"id": str(annotation_id), "reason": "Not your annotation."})
@@ -163,6 +172,12 @@ def sync(owner_name, changes) -> dict:
                 defaults={**fields, "owner": owner, "owner_name": " ".join(owner_name.split())[:120]},
             )
     annotations = Annotation.objects.filter(owner=owner).order_by("created_at")
+    if can_read is not None:
+        readable: dict[str, bool] = {}
+        annotations = [
+            a for a in annotations
+            if readable.setdefault(a.document_id, can_read(a.document_id))
+        ]
     return {"annotations": [serialize(a) for a in annotations], "rejected": rejected}
 
 
