@@ -171,3 +171,5 @@ From the acceptance review against specification v1.0:
 | `compliance=` attributes in `content.xml` | Open with Team A: the local `sample-fltpub.xsd` refuses them |
 
 For the live run, set `UDL_POLL_INTERVAL=30`.
+
+From 1 December 2026 (Chicago), FM-S100 Rev 3 is in force and Rev 2 is superseded. Superseded revisions open only for roles in `EFB_HISTORY_ROLES` (administrators by default). So run acceptance test 11 (the seven samples with `on=2026-07-15`) signed in as A-001: a pilot account gets 404 "revision not found" for that date, by design. Without `on=`, pilots resolve the same links in Rev 3.
