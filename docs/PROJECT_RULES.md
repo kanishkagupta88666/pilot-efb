@@ -1,6 +1,6 @@
 # Project rules
 
-Pilot EFB is an iPad-friendly PWA prototype for reading aviation manuals in XML and PDF formats, built for a university consulting project. The stack is React, TypeScript and Vite on the frontend, and Django, Django REST Framework, lxml and SQLite on the backend; PostgreSQL may be used later. Use synthetic data only.
+Pilot EFB is an iPad-friendly PWA prototype for reading aviation manuals in XML and PDF formats, built for a university consulting project. The stack is React, TypeScript and Vite on the frontend, and Django, Django REST Framework and lxml on the backend, with SQLite by default and PostgreSQL as an option. Use synthetic data only.
 
 ## Hard rules
 

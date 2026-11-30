@@ -19,8 +19,9 @@ How to set up, run, test and contribute to Pilot EFB.
 | Node.js | 20 or newer | Required by the test runner and router |
 | npm | Bundled with Node.js | Installs frontend packages |
 | Git | Any recent version | Version control |
+| Google Chrome | Any recent version | Browser tests (or Playwright's Chromium with `E2E_CHANNEL=`) |
 
-The project was verified with Python 3.14.0 and Node.js 22.23.3 on macOS. No environment variables, accounts or credentials are needed for the default SQLite setup.
+The project was verified with Python 3.14 and Node.js 22.23 on macOS. The default SQLite setup needs no database server; prototype accounts are created locally with `generate_demo_accounts.py`.
 
 ## First-time setup
 
@@ -40,17 +41,19 @@ python3 -m venv backend/.venv
 source backend/.venv/bin/activate        # Windows: backend\.venv\Scripts\activate
 python -m pip install -r backend/requirements.txt
 python backend/manage.py migrate
-python backend/manage.py ingest_xml sample-data/xml/FM-S100_Rev2.xml
+for f in sample-data/xml/*.xml; do python backend/manage.py ingest_xml "$f"; done
+for f in sample-data/pdf-only/*.pdf; do python backend/manage.py ingest_pdf "$f"; done
+(cd backend && EFB_DEMO_PASSWORD='choose-a-local-demo-password' python generate_demo_accounts.py)
 ```
 
 - `migrate` creates the database file `backend/db.sqlite3`.
-- `ingest_xml` loads one manual revision. Until you run it, the API returns an empty library.
-
-To load the whole sample set, run `ingest_xml` once for each file in `sample-data/xml/`.
+- The two loops load the eight synthetic XML revisions and the two PDF-only bulletins. Until they run, the library is empty.
+- `generate_demo_accounts.py` creates the prototype accounts P-100, P-200, M-001 and A-001 in `backend/auth_data/demo_accounts.json` (ignored by Git). It refuses to overwrite an existing file; delete it to choose a new password.
+- Windows equivalents are in the README.
 
 #### Optional: use PostgreSQL instead of SQLite
 
-Skip this unless you need PostgreSQL. This path is configured but has not yet been run against a PostgreSQL server, so treat the first run as a verification.
+Skip this unless you need PostgreSQL. The full backend suite and ingestion run on PostgreSQL, locally and in CI (PostgreSQL 17).
 
 Install and start PostgreSQL (macOS with Homebrew shown), then create a role and a disposable database:
 
@@ -70,13 +73,13 @@ Point the backend at it in the same shell, then migrate, ingest and test:
 export POSTGRES_DB=pilot_efb POSTGRES_USER=pilot_efb POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=5432
 export POSTGRES_PASSWORD='<the password you chose>'
 python backend/manage.py migrate
-python backend/manage.py ingest_xml sample-data/xml/FM-S100_Rev2.xml
-python backend/manage.py test
+for f in sample-data/xml/*.xml; do python backend/manage.py ingest_xml "$f"; done
+(cd backend && python manage.py test)
 ```
 
 - `DATABASE_URL=postgresql://pilot_efb:<password>@127.0.0.1:5432/pilot_efb` works in place of the five variables. Do not set both.
 - Unset the variables (or open a new shell) to return to SQLite. The two databases hold separate data.
-- Django does not read `backend/.env`. `backend/.env.example` lists the variable names only.
+- Django does not read `backend/.env`. `backend/.env.example` lists every setting with placeholders.
 - Never commit a password or a `.env` file.
 
 ### 3. Frontend (from `frontend/`)
@@ -95,24 +98,18 @@ Use two terminals.
 **Terminal 1, from the repository root, with the virtual environment active:**
 
 ```sh
-python backend/manage.py runserver 127.0.0.1:8000
+EFB_ANNOTATION_SYNC_ENABLED=1 EFB_DEVICE_AUDIT_ENABLED=1 python backend/manage.py runserver 127.0.0.1:8001
 ```
 
 **Terminal 2, from `frontend/`:**
 
 ```sh
-npm run dev
+VITE_AUTH_MODE=api VITE_DATA_SOURCE=api npm run dev
 ```
 
-Open the URL that Vite prints. Check the backend separately at `http://127.0.0.1:8000/api/health/`.
+Open http://127.0.0.1:5173 and sign in with a prototype account. The Vite server on 5173 forwards `/api` to the backend on 8001 (`API_PROXY_TARGET` changes the target). Check the backend directly at `http://127.0.0.1:8001/api/health/`.
 
-What to expect today:
-
-- The frontend shows mock data and works even if the backend is stopped.
-- The backend serves real ingested data, which you can inspect with a browser or `curl`.
-- The two are not yet connected.
-
-Keep the backend on port 8000. The Vite proxy in `frontend/vite.config.ts` forwards `/api` requests to `http://127.0.0.1:8000`.
+Port 8001 keeps the pilot backend clear of Team A's backend, which uses 8000 in local development. To connect to Team A, see [team-a-live-runbook.md](team-a-live-runbook.md).
 
 ## Command reference
 
@@ -123,10 +120,13 @@ Keep the backend on port 8000. The Vite proxy in `frontend/vite.config.ts` forwa
 | `python backend/manage.py migrate` | Create or update database tables |
 | `python backend/manage.py ingest_xml <path>` | Validate and store one XML manual revision |
 | `python backend/manage.py ingest_xml <path> --replace` | Re-ingest a revision that is already stored |
-| `python backend/manage.py runserver 127.0.0.1:8000` | Start the development API server |
-| `python backend/manage.py test documents` | Run all 121 backend tests |
-| `python backend/manage.py test documents.test_api` | Run only the API tests |
+| `python backend/manage.py ingest_pdf <path>` | Store one PDF-only document |
+| `python backend/manage.py runserver 127.0.0.1:8001` | Start the development API server |
+| `(cd backend && python manage.py test)` | Run all 419 backend tests (Django finds no tests when run from the root without `cd`) |
+| `(cd backend && python manage.py test documents.test_api)` | Run only the API tests |
 | `python backend/manage.py check` | Run Django's configuration checks |
+| `python backend/manage.py makemigrations --check --dry-run` | Confirm no migration is missing |
+| `python backend/manage.py udl_check`, `udl_sync`, `udl_import` | Team A connection commands; see [team-a-integration.md](team-a-integration.md) |
 
 The `<path>` given to `ingest_xml` is relative to the directory you run the command from.
 
@@ -135,13 +135,15 @@ The `<path>` given to `ingest_xml` is relative to the directory you run the comm
 | Command | Purpose |
 |---|---|
 | `npm install` | Install dependencies |
-| `npm run dev` | Start the Vite development server on `127.0.0.1` |
-| `npm test` | Run all frontend tests once |
+| `npm run dev` | Start the Vite development server on `127.0.0.1:5173` |
+| `npm test` | Run all frontend unit tests once |
+| `npm run test:e2e` | Browser regression tests (ports 8100, 5200, 5201) |
+| `npx playwright test --config playwright.auth.config.ts` | Signed-in browser tests (ports 8102, 5203, 8199) |
 | `npx tsc -b` | Type check without building |
 | `npm run build` | Type check, then build into `frontend/dist/` |
 | `npm run preview` | Serve the production build locally |
 
-`npm run preview` does not proxy `/api`; the proxy applies only to `npm run dev`.
+`npm run dev` and `npm run preview` both forward `/api` to the backend. The service worker runs only in a built app (`npm run build` then `npm run preview`). For the browser tests, set `E2E_PYTHON` to the backend's virtual-environment interpreter if `python3` is not it.
 
 ## Git workflow
 
@@ -220,13 +222,15 @@ Before opening a pull request:
 | `connection to server ... failed` | PostgreSQL variables are set but no server is running | Start PostgreSQL, or unset the variables to use SQLite |
 | `permission denied to create database` when running tests on PostgreSQL | The role lacks `CREATEDB` | `ALTER ROLE pilot_efb CREATEDB;` as a superuser |
 | `/api/documents/` returns `{"documents": []}` | Nothing ingested yet | Run `ingest_xml` |
+| `/api/documents/` returns 401 | Not signed in; reading needs sign-in | Sign in through the app, or send `Authorization: Token <token>` from `POST /api/auth/login/` |
+| Sign-in fails for every account | No accounts file | Run `generate_demo_accounts.py` |
 | `CommandError: Document FM-S100 revision 2 already exists.` | That revision is already stored | Add `--replace` |
 | `Unable to read XML file` | Path is relative to a different directory | Run from the repository root or give a correct path |
-| The frontend still shows one document after ingesting more | The frontend uses mock data | Expected until live integration is built |
+| The frontend shows one sample document and no sign-in | Started without `VITE_DATA_SOURCE=api VITE_AUTH_MODE=api` | Restart `npm run dev` with both variables |
 | A MEL-S100 topic shows a paragraph but no MEL item | `melItem` blocks are skipped at ingestion | Expected; a known limitation |
 | An API URL without a trailing slash returns a redirect | Django appends the slash | Use the trailing slash, or follow redirects (`curl -L`) |
 | A browser request to an unknown `/api/` path shows JSON, not an HTML page | Intended behaviour of the API error middleware | None needed |
-| Port 8000 is in use | Another process holds it | Stop it; the Vite proxy expects port 8000 |
+| Port 8001 or 5173 is in use | Another process holds it | Stop it; the Vite server fails rather than move to another port |
 | `npm test` or `npm run build` fails immediately on a fresh clone | Dependencies not installed | Run `npm install` in `frontend/` |
 
 To start over with an empty SQLite database, stop the server, delete `backend/db.sqlite3`, and run `migrate` again. This removes all ingested data. On PostgreSQL, run `dropdb pilot_efb`, `createdb --owner pilot_efb pilot_efb` and `migrate`.

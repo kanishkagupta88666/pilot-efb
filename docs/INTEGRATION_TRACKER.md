@@ -1,4 +1,4 @@
-# Final integration tracker: integration/final-2026-11-29
+# Final integration record: integration/final-2026-11-29
 
 Base: `origin/main` b9fb976. Coordinator: one session; merges done only here. Synthetic data only.
 
@@ -40,19 +40,6 @@ Base: `origin/main` b9fb976. Coordinator: one session; merges done only here. Sy
 | Team A: deep links by date, SSI, date labels, release alerts and user downloads, new-manual applicability, repeated refused acknowledgment | Built; see `docs/team-a-integration.md` |
 | CI ran no frontend unit tests, type check or build | Added, with the signed-in Playwright suite |
 
-## Consultants
-
-| Consultant | Assigned task | Implementation found | Commits and branch | Test evidence | Remaining defects | Status |
-|---|---|---|---|---|---|---|
-| Hriday Agrawal | Search, offline, PWA, PDF, annotation sync | Offline packages and service worker, search and offline index, revision comparison, PDF controls, annotation sync and the demo walkthrough | 15 commits, e.g. 372a530, 2256616, 28e785f; `Hriday-offline` | `frontend/e2e/offline.e2e.ts`; backend `test_offline.py`, `test_search.py`, `test_revision_diff.py` | Offline copies were shared between accounts on one device (fixed in bd2ef6f). Offline status used UTC (fixed in b1869da) | Integrated |
-| Sakshi Katolkar | Reader UI and design | Library and reader redesign, checklists, revision alert, local reader acknowledgment, offline and server-down messages, browser tests | 38 commits, e.g. f277cad, c4b454a, 6852c6a; `sakshi-final-ui` (inside `Hriday-offline`) | `frontend/e2e/reader-ui.e2e.ts`, most of `regression.e2e.ts`, `App.test.tsx` | Reader acknowledgment is stored on the device only; there is no server-side acknowledgment endpoint | Integrated |
-| Ian Hsu | Sign-in frontend | Sign-in page, session storage and expiry, account menu, token on API and PDF requests, saved-reading fallback | 2 commits: 0eaab02, 4a39367; `sign-in-frontend` (inside `Hriday-offline`) | `frontend/src/auth/*.test.ts(x)` | Relied on server fleet filtering that did not exist (added in e03ba28) | Integrated |
-| Brendan | Backend authentication | Demo account generator, signed session tokens, login, me and logout endpoints | 3 commits: 6aa78ad, 86dad5e, a53c026; `feature/backend-auth` (inside `Hriday-offline`) | Exercised by `test_offline.py` signed-token tests and the new `test_access.py` | Accounts are demo accounts in a local file, not production SSO. No token revocation | Integrated |
-| Leon | Not confirmed | No commits under any author name or email in the repository | None found | None | Contribution pending clarification. Not attributed to anyone else | Pending clarification |
-| Kanishka Gupta | Coordination, backend foundation, PostgreSQL, DMS guide, final integration | XML parser and API foundation, write-endpoint protection, PDF-only bulletins, browser regression CI, PostgreSQL option, DMS guide, Team A adapter, this integration | e.g. f254c9c, 684166c, e1cd569, 4685f57, bf7b133, e03ba28; several branches | Backend suites; `config/tests.py`; `udl_integration/tests` | PostgreSQL not run against a server locally; relies on the CI job | Integrated |
-
-Inherited work is counted once, under the author of each commit, not under the branch that carried it.
-
 ## Verification
 
-Results are in the pull request description.
+Results are in the README, under Testing and validation. The integration was merged to `main` through pull request #21.

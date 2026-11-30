@@ -66,8 +66,8 @@ sequenceDiagram
   participant PWA as Pilot app PWA
   actor Pilot
 
-  Owner->>AP: Upload XML (+PDF); schema check; draft
-  Rev->>AP: Review topic by topic; approve
+  Owner->>AP: Upload XML (+PDF), schema check, draft
+  Rev->>AP: Review topic by topic, approve
   Rev->>AP: Publish with effective date (label e.g. 01 DEC 2026)
   Adm->>AP: Release package to the pilot app consumer
   loop every 30–60 s (udl_sync)
@@ -85,12 +85,12 @@ sequenceDiagram
     PB->>AP: GET /revisions/{id}/package.zip
   end
   AP-->>PB: package.zip
-  PB->>PB: Safe ZIP read; verify manifest.sha256; validate manifest and XML
-  PB->>DB: Install revision (ingest content.xml / PDF; keep nodes.json, changes.json)
+  PB->>PB: Safe ZIP read, verify manifest.sha256, validate manifest and XML
+  PB->>DB: Install revision (ingest content.xml / PDF, keep nodes.json, changes.json)
   PB->>AP: POST /api/public/ack/ {revision} (only after a successful install)
-  AP-->>PB: 201 (first), 200 (repeat); Distribution shows delivered
-  PWA->>PB: Library, alerts (pilot token; fleet and role checked)
-  Pilot->>PWA: Open revision; notes carried forward
+  AP-->>PB: 201 (first), 200 (repeat), Distribution shows delivered
+  PWA->>PB: Library, alerts (pilot token, fleet and role checked)
+  Pilot->>PWA: Open revision, notes carried forward
   PWA->>PWA: Save offline (service worker + IndexedDB)
 ```
 

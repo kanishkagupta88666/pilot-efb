@@ -1,14 +1,15 @@
 # Frontend guide
 
-The frontend is a React single-page app in `frontend/`. It shows a document library and a manual reader, laid out for an iPad in landscape.
+The frontend is a React and TypeScript progressive web app in `frontend/`, laid out for an iPad in portrait and landscape. It provides the document library, the structured and PDF readers, search, revision comparison, annotations, checklists, offline reading, sign-in, admin portal release alerts and forms.
 
-It can run against two data sources:
+It runs in one of two modes:
 
-- **Mock** (the default): data comes from `contracts/provisional-sample.json`. No network calls are made.
-- **API**: data comes from the Django REST API. Set `VITE_DATA_SOURCE=api` and run the backend on port 8000.
+- **API mode**, the normal configuration: `VITE_DATA_SOURCE=api` and `VITE_AUTH_MODE=api`, with the backend on port 8001. Every feature is available, and the user signs in.
+- **Mock mode** (`VITE_DATA_SOURCE` unset): the library and reader show built-in sample content from `contracts/provisional-sample.json`, with no backend. It exists for component development and unit tests.
 
 - [Architecture](#architecture)
 - [Data source](#data-source)
+- [Feature modules](#feature-modules)
 - [Routing](#routing)
 - [Screens and components](#screens-and-components)
 - [Content blocks](#content-blocks)
@@ -17,7 +18,7 @@ It can run against two data sources:
 - [Mock data](#mock-data)
 - [Styling and responsive behaviour](#styling-and-responsive-behaviour)
 - [Testing](#testing)
-- [Known gaps](#known-gaps)
+- [Behaviour notes](#behaviour-notes)
 
 ## Architecture
 
@@ -79,12 +80,13 @@ There is no global state library. State lives in component state inside each rea
 |---|---|---|
 | `VITE_DATA_SOURCE` | `mock` or `api`. Anything else throws at startup | `mock` |
 | `VITE_API_BASE_URL` | Prefix for API requests, trailing slashes removed | empty, so requests go to the same origin |
+| `VITE_AUTH_MODE` | `api` turns on sign-in (`src/auth/runtime.ts`); `mock` uses demo sessions in development only | unset |
 
-In development, `vite.config.ts` proxies `/api` to `http://127.0.0.1:8000`, so the base URL can stay empty. To run in API mode:
+`vite.config.ts` runs the development server on port 5173 and proxies `/api` to `http://127.0.0.1:8001` (or `API_PROXY_TARGET`), for both `npm run dev` and `vite preview`, so the base URL can stay empty. To run in API mode:
 
 ```sh
 cd frontend
-VITE_DATA_SOURCE=api npm run dev
+VITE_AUTH_MODE=api VITE_DATA_SOURCE=api npm run dev
 ```
 
 `DocumentLibrary` and `Reader` check `DATA_SOURCE` and render either the mock or the API version.
@@ -99,6 +101,12 @@ All functions in `src/api/client.ts` return `ApiResult<T>`: either `{ ok: true, 
 | `getRevisionNavigationFromApi` | `GET /api/documents/{docId}/revisions/{revision}/navigation/` |
 | `getTopicContentFromApi` | `GET /api/documents/{docId}/revisions/{revision}/topics/{topicId}/` |
 | `resolveNodeFromApi` | `GET /api/documents/{docId}/resolve-node/?nodeId=…[&revision=…]` |
+| `getRevisionChangesFromApi`, `getNodeChangesFromApi` | `GET /api/documents/{docId}/changes/…` |
+| `getPdfOutlineFromApi`, `pdfFileUrl` | PDF outline and file |
+| `searchFromApi`, `getSearchIndexFromApi` | Search and the offline search index |
+| `syncAnnotationsFromApi`, `getAnnotationStatusFromApi` | Annotation sync and carry-forward status |
+
+Every request carries `Authorization: Token` when signed in (`src/auth/runtime.ts`). When a read fails because the network is down, the server is unavailable or the session is refused, the client answers from the copy saved on the device, if there is one. Forms use their own client, `src/api/forms.ts`.
 
 Errors are classified as `network`, `non-json`, `invalid-json`, `invalid-response`, `http` or `aborted`. HTTP errors keep the contract's `code`, `message` and `details`.
 
@@ -109,7 +117,27 @@ Errors are classified as `network`, `non-json`, `invalid-json`, `invalid-respons
 | `/` | `DocumentLibrary` | Home page |
 | `/reader/:docId/:revision` | `Reader` | Optional query: `nodeId`, plus `topicId`, `chapterId`, `sectionId` and `targetType` when opened by the resolver |
 | `/open?doc=…&node=…[&rev=…]` | `OpenNodeRoute` | Permanent-ID entry point. Calls the resolver, then redirects to the reader. API mode only |
+| `/search` | `SearchPage` | Search with filters, online or offline |
+| `/compare/:docId` | `ComparePage` | Differences between two revisions |
+| `/forms`, `/forms/:formId` | `FormsListPage`, `FormPage` | Admin portal forms |
+| `/sign-in` | `AuthSignInPage` | Sign-in and sign-out |
+| `/author/:docId`, `/audit` | `AuthorPage`, `AuditPage` | Administrators only; authoring is off by default on the server |
 | `*` | `NotFound` | "Page not found" |
+
+`AuthBoundary` wraps every route: without a valid session it sends the user to sign in, except for manuals already saved on the device, which stay readable (emergency reading).
+
+## Feature modules
+
+| Feature | Code |
+|---|---|
+| Sign-in and session | `src/auth/` (`AuthSignInPage.tsx`, `session.ts`, `AuthBoundary.tsx`, `savedReading.ts`) |
+| Offline storage and sync | `src/offline/` (`offlinePackages.ts`, `offlineStore.ts`, `OfflinePanel.tsx`, `deviceOwner.ts`, `revisionStatus.ts`), `sw/service-worker.js`; see [OFFLINE.md](OFFLINE.md) |
+| Annotations | `src/annotations/annotations.tsx`, `src/utils/annotationStore.ts`, `components/Annotations.tsx`, `YourAnnotations.tsx`, `AffectedAnnotations.tsx` |
+| Revision comparison and alerts | `components/ChangeMarkers.tsx`, `ComparePage.tsx`, `RevisionAlert.tsx`, `utils/acknowledgments.ts` |
+| PDF | `components/PdfPrintView.tsx`, `pdfControls.ts`, `utils/pdfLocate.ts` |
+| Search | `components/SearchPage.tsx`, `utils/searchIndex.ts`, `utils/offlineSearchStore.ts` |
+| Checklists | `components/ContentBlocks.tsx` (in topics), `ChecklistSection.tsx` (library) |
+| Admin portal | `components/AdminPortalReleases.tsx`, `FormsPage.tsx`, `src/api/forms.ts` |
 
 ## Screens and components
 
@@ -257,13 +285,19 @@ Result at the time of writing: **43 tests in 4 files, all passing.** All tests u
 | `src/components/ApiIntegration.test.tsx` | API mode: library loading, empty and retry states, revision handling, lazy cross-reference resolution, `/open` links |
 | `src/components/Preparation.test.tsx` | Data source default, revision selector, request states, not-found route, no fetches in mock mode |
 
-**Not covered:** real devices, visual layout, accessibility audits, the sidebar auto-scroll (jsdom cannot measure positions), and anything requiring a running backend.
+Other unit tests sit next to their code in `src/auth/`, `src/offline/`, `src/utils/` and `src/components/` (138 tests in total, `npm test`).
 
-## Known gaps
+Browser tests run the built app against a real backend in Chrome:
+
+- `e2e/` (`npm run test:e2e`): reader, search, compare, notes, checklists, PDF controls, offline start and reading, with sign-in off.
+- `e2e-auth/` (`npx playwright test --config playwright.auth.config.ts`): sign-in, access by account, deep links, session expiry, account switching, two-device and offline sync, annotation carry-forward and forms, with sign-in on and a stand-in Team A portal.
+
+Physical iPad testing is a manual procedure: [IPAD_ACCEPTANCE_CHECKLIST.md](IPAD_ACCEPTANCE_CHECKLIST.md).
+
+## Behaviour notes
 
 - Manually selected topics are not stored in the reader URL, so reloading returns to the first topic. Only resolver-opened topics are in the query.
 - "On this page" does not mark which block is currently on screen.
 - Mock-mode revision parsing is looser than API mode.
 - Whitespace in XML mixed text is passed through unchanged; the contract leaves normalisation open.
-- In production builds the Vite proxy does not exist, so `VITE_API_BASE_URL` must point at the API.
-- Search, annotations, revision comparison, dark mode, offline storage, read-and-sign, integrity and admin screens are not built yet.
+- A production build needs a web server that forwards `/api` to the backend, or `VITE_API_BASE_URL` pointing at the API.

@@ -1,6 +1,6 @@
 # Backend guide
 
-The backend turns an XML manual into database rows and serves those rows as JSON. It lives in `backend/` and is a standard Django project with one app, `documents`.
+The backend turns XML and PDF manuals into database rows, serves them as JSON to signed-in accounts, and receives released revisions from Team A's document management system. It lives in `backend/` and is a Django project with two apps: `documents` (documents, access, annotations, search) and `udl_integration` (the Team A adapter, described in [team-a-integration.md](team-a-integration.md)).
 
 - [Django architecture](#django-architecture)
 - [XML processing pipeline](#xml-processing-pipeline)
@@ -16,16 +16,17 @@ The backend turns an XML manual into database rows and serves those rows as JSON
 | Part | Path | Role |
 |---|---|---|
 | Project package | `backend/config/` | Settings, URL routes, WSGI and ASGI entry points |
-| App | `backend/documents/` | Everything else: XML pipeline, models, ingestion, API, tests |
+| App | `backend/documents/` | XML and PDF pipeline, models, ingestion, read API, access control, sign-in, annotations, search, revision comparison, audit, authoring, tests |
+| App | `backend/udl_integration/` | Team A client, sync, package validation and installation, forms, `/api/integration/` endpoints, tests |
 | Command-line entry | `backend/manage.py` | Runs Django commands with `config.settings` |
 
 Points worth knowing in `backend/config/settings.py`:
 
 - **Database:** SQLite at `backend/db.sqlite3` by default. Setting `POSTGRES_DB` or `DATABASE_URL` selects PostgreSQL instead; see [Database selection](#database-selection).
-- **Development values are hardcoded:** `DEBUG = True`, a placeholder secret key, and `ALLOWED_HOSTS` of `127.0.0.1`, `localhost` and `testserver`. Apart from the database variables, the file reads no environment variables, so the `DJANGO_*` lines in `backend/.env.example` currently have no effect.
-- **REST framework:** JSON renderer and parser only, no authentication classes, `AllowAny` permission, and a custom exception handler. A code comment states that the open API is deliberate for the prototype.
+- **Development values are fixed:** `DEBUG = True`, a placeholder secret key, and `ALLOWED_HOSTS` of `127.0.0.1`, `localhost` and `testserver`. The `EFB_*`, `UDL_*` and database settings are read from environment variables (see the README's configuration table); the `DJANGO_*` lines in `backend/.env.example` are placeholders.
+- **REST framework:** JSON renderer and parser and a custom exception handler. Each view declares its own authentication: read views accept signed sign-in tokens and DRF tokens and check access in `documents/access.py`; write views use the permission classes in `documents/permissions.py`. See [ACCESS_CONTROL.md](ACCESS_CONTROL.md) and [SECURITY.md](SECURITY.md).
 - **Middleware:** Django's defaults plus `documents.api_errors.ApiNotFoundMiddleware`.
-- **Time zone:** `UTC`. Revision status uses this to decide what "today" is.
+- **Time zones:** timestamps are stored in UTC (`TIME_ZONE`). Revision status uses the date in `EFB_REVISION_TIME_ZONE`, America/Chicago by default, because effective dates change at midnight Chicago time.
 - **Admin:** `/admin/` is routed, but the app registers no models with it.
 
 ## XML processing pipeline
@@ -112,13 +113,14 @@ Implementation note: each extractor validates and parses the file independently,
 - **Tests use their own database.** On PostgreSQL the test runner creates `test_<name>` (or `POSTGRES_TEST_DB`), runs the suite and drops it. The configured database is not touched. The role therefore needs the `CREATEDB` privilege: `ALTER ROLE pilot_efb CREATEDB;`.
 - **Never point these variables at a database you want to keep** when running `ingest_xml --replace` or experiments. Use a separate disposable database.
 
-**Verification status:** the settings, the driver import and the SQLite suite are verified. Migrations, the test suite and ingestion have **not yet been run on a PostgreSQL server**, because none was available on the development machine.
+**Verification:** migrations, the full backend suite and ingestion of every sample manual run on PostgreSQL, locally and in the `postgresql` job of `.github/workflows/backend-tests.yml` (PostgreSQL 17).
 
 Differences between the two databases that the code already accounts for:
 
 - **Text ordering.** PostgreSQL orders text by the database collation, SQLite by bytes. The library endpoint sorts document IDs in Python so both return the same order.
 - **Field lengths.** PostgreSQL enforces `max_length`; SQLite does not. The longest values in the eight sample manuals are far below every limit (IDs up to 13 characters against 128, titles up to 45 against 500). An over-long value on PostgreSQL fails the ingestion with "Database write failed; no records were written."
-- **JSON columns.** PostgreSQL stores `metadata` and `content_blocks` as `jsonb`, which does not keep the order of keys inside an object. The values are equal; the order of keys in a topic's block objects may differ from SQLite.
+- **JSON columns.** PostgreSQL stores `metadata` and `content_blocks` as `jsonb`, which does not keep the order of keys inside an object. The API serves revision metadata in the XML `meta` order on both databases; the order of keys inside block objects may differ.
+- **Locking.** SQLite runs with IMMEDIATE transactions and a busy timeout, so concurrent writes from several devices wait instead of failing.
 - **NUL characters.** PostgreSQL rejects them in text. XML 1.0 cannot contain them, and the API returns 400 for an identifier that does.
 - **Errors inside a transaction.** PostgreSQL aborts the whole transaction after any error. Ingestion runs in a single `transaction.atomic()` block and catches errors only outside it, so a failure rolls everything back.
 
@@ -222,7 +224,22 @@ Limitations: the command takes one file at a time, always uses the default XSD, 
 
 ## REST API
 
-Routes are declared in `backend/config/urls.py` and implemented as function-based views in `backend/documents/views.py`. Every view accepts `GET` and `HEAD` only.
+Routes are declared in `backend/config/urls.py`. Every endpoint except `/api/health/` and `/api/auth/login/` needs `Authorization: Token <token>`, and every read is checked against the account's fleet and role: a document or revision the account may not read answers `404`.
+
+| Area | Endpoints |
+|---|---|
+| Sign-in | `POST /api/auth/login/`, `GET /api/auth/me/`, `POST /api/auth/logout/` |
+| Library and reading | `GET /api/documents/`, `.../revisions/{revision}/navigation/`, `.../revisions/{revision}/topics/{topicId}/` |
+| PDF | `GET .../revisions/{revision}/pdf/`, `.../revisions/{revision}/pdf/outline/` |
+| Deep links | `GET /api/documents/{docId}/resolve-node/?nodeId=` with optional `revision=` or `on=YYYY-MM-DD` |
+| Revision comparison | `GET /api/documents/{docId}/changes/?from=&to=`, `.../changes/nodes/{nodeId}/` |
+| Offline | `GET .../revisions/{revision}/offline-package/`, `GET /api/search/index/` |
+| Search | `GET /api/search/?q=` with `docType`, `fleet`, `category`, `contentType`, `limit` |
+| Annotations | `POST /api/annotations/sync/`, `POST .../revisions/{revision}/annotation-status/` |
+| Audit and authoring | `/api/audit/events/`, `/api/audit/verify/`, `/api/documents/{docId}/draft/...` |
+| Team A integration | `/api/integration/status/`, `packages/`, `packages/{id}/download/`, `events/`, `forms/`, `forms/{id}/`, `forms/{id}/submissions/` |
+
+The original three document endpoints are described in detail below. The others follow the same conventions and error shape; their behaviour is described in the README, [OFFLINE.md](OFFLINE.md), [ACCESS_CONTROL.md](ACCESS_CONTROL.md) and [team-a-integration.md](team-a-integration.md).
 
 ### `GET /api/health/`
 
@@ -273,7 +290,7 @@ An empty database returns `{"documents": []}`.
 - All others are `superseded`.
 - If every revision is in the future, none is `current`.
 
-"Today" comes from `current_date()`, the date in Django's configured time zone (UTC).
+"Today" comes from `current_date()`: the date in `EFB_REVISION_TIME_ZONE` (America/Chicago by default). The library lists only the revisions the account may open (see [ACCESS_CONTROL.md](ACCESS_CONTROL.md)), and each revision's `metadata` may also carry a date `label` and integration data from Team A.
 
 ### `GET /api/documents/{docId}/revisions/{revision}/navigation/`
 
@@ -345,9 +362,9 @@ The example is shortened; long text is replaced by placeholders in brackets. Her
 | `revision` | string of digits | Must be `0` or a whole number without leading zeros |
 | `topicId` | string | Permanent topic ID. Must not contain a null byte |
 
-### Not implemented
+### Deep-link resolution
 
-`GET /api/documents/{docId}/resolve-node/?revision=&nodeId=` is described in `contracts/provisional-contract.md` but has no route or view. It currently returns `404 NOT_FOUND`.
+`GET /api/documents/{docId}/resolve-node/?nodeId=` opens any chapter, section, topic or block by its permanent identifier. Without `revision`, it resolves in the current revision; `revision=N` names one; `on=YYYY-MM-DD` resolves in the revision in force on that date. The response names the topic to open, its chapter and section, and the target. A missing node answers `404 NODE_NOT_FOUND`, listing the revisions the account may open that hold it.
 
 ## Error handling
 
@@ -360,11 +377,18 @@ All API errors are produced by `backend/documents/api_errors.py` in one shape:
 | HTTP status | Code | Cause |
 |---:|---|---|
 | 400 | `INVALID_REQUEST` | Malformed revision, a null byte in an ID, or another client error raised by the framework |
-| 404 | `DOCUMENT_NOT_FOUND` | No document with that ID |
-| 404 | `REVISION_NOT_FOUND` | The document exists but the revision does not |
+| 401 | `AUTHENTICATION_REQUIRED` | No token, or an invalid or expired one |
+| 403 | `FORBIDDEN` | Signed in, but the account lacks the permission (writes, audit log) |
+| 403 | `FEATURE_DISABLED` | A write feature or the Team A connection is switched off |
+| 404 | `DOCUMENT_NOT_FOUND` | No document with that ID, or one the account may not read |
+| 404 | `REVISION_NOT_FOUND` | The document exists but the revision does not, or the account may not open it |
+| 404 | `NO_CURRENT_REVISION` | No revision is in force today, or on the date asked for |
+| 404 | `NO_PREVIOUS_REVISION` | Nothing earlier to compare with |
+| 404 | `PDF_NOT_AVAILABLE` | The revision has no PDF rendition |
 | 404 | `NODE_NOT_FOUND` | No node with that ID in the selected revision |
 | 404 | `NODE_NOT_A_TOPIC` | The ID exists but belongs to a chapter or section |
 | 404 | `NOT_FOUND` | Unmatched route under `/api/` |
+| 422 | `UNSUPPORTED_NODE_TYPE` | A deep link to a chapter or section that holds no topic |
 | 405 | `METHOD_NOT_ALLOWED` | `POST`, `PUT`, `PATCH`, `DELETE` and similar |
 | 406 | `NOT_ACCEPTABLE` | Defined in the handler for content negotiation failures |
 | 500 | `INTERNAL_ERROR` | Anything unexpected, including a corrupted stored tree and database errors |
@@ -375,49 +399,29 @@ How it works:
 - **`api_exception_handler`** is registered as the REST framework exception handler. It converts every exception to the shape above. Unexpected ones are logged on the server with a traceback and returned with a fixed message, so no internal detail reaches the client.
 - **`ApiNotFoundMiddleware`** replaces Django's HTML 404 page with the JSON shape for unmatched paths under `/api/`. Paths outside `/api/` and the trailing-slash redirect are left alone.
 
-Differences from the provisional contract: the contract lists `422 UNSUPPORTED_NODE_TYPE`, which is not implemented, and does not list `NODE_NOT_A_TOPIC`, `NOT_FOUND`, `METHOD_NOT_ALLOWED` or `NOT_ACCEPTABLE`, which are.
+The provisional contract in `contracts/` predates several of these codes; this table is the implemented set. The `/api/integration/` endpoints use the same shape with their own codes, listed in [team-a-integration.md](team-a-integration.md).
 
 Ingestion errors are separate. `ingest_xml` returns a failed `IngestionResult` instead of raising, and the management command prints each issue to standard error and exits with a `CommandError`.
 
 ## Tests
 
-Run from the repository root with the virtual environment active:
+Run from `backend/` with the virtual environment active:
 
 ```sh
-python backend/manage.py test documents
+python manage.py test
 ```
 
-On SQLite, Django creates a temporary in-memory test database, so your `backend/db.sqlite3` is not touched. To run the same suite on PostgreSQL, export the variables from [Database selection](#database-selection) first; Django then creates and drops `test_<name>`. `python backend/manage.py test` also runs the eight database-selection tests in `backend/config/tests.py`. Result at the time of writing: **121 tests, all passing**, in about 7 seconds.
+On SQLite the test database is temporary; on PostgreSQL (with the variables from [Database selection](#database-selection)) Django creates and drops `test_<name>`. The suite has 419 tests and passes on both databases.
 
-### `backend/documents/tests.py` — 73 tests
-
-| Test class | Tests | Covers |
-|---|---:|---|
-| `HealthEndpointTests` | 1 | Health endpoint |
-| `XMLValidationTests` | 6 | Valid sample, schema violation, missing files, malformed XML, invalid XSD |
-| `MetadataExtractionTests` | 5 | Real metadata, whitespace trimming, root/meta mismatches |
-| `HierarchyExtractionTests` | 8 | Counts (19/71/1,193), source IDs, parents, order, navigation shape |
-| `XMLContentExtractionTests` | 12 | Block counts against independent lxml counts, order, checklists, tables, mixed text and cross-references, warning and `melItem` fixtures |
-| `XMLNormalizationTests` | 9 | Payload shape, match with the contract sample, determinism, JSON round trip, report separation |
-| `DatabaseIngestionTests` | 14 | Stored counts, relationships, order, read-back equality, duplicates, replace, constraints, command output |
-| `IngestionFailureTests` | 10 | No writes on invalid input, rollback on database failure, command error messages |
-| `VersionTreeValidationTests` | 8 | Each tree integrity rule, single-query validation |
-
-### `backend/documents/test_api.py` — 48 tests
-
-| Test class | Tests | Covers |
-|---|---:|---|
-| `RevisionStatusTests` | 6 | Status derivation rules and the date provider |
-| `DocumentLibraryApiTests` | 7 | Empty library, response shape, status scenarios, constant query count |
-| `NavigationApiTests` | 9 | Hierarchy and order, revision isolation, error codes, corrupted trees, sanitized errors |
-| `TopicApiTests` | 9 | Content and parent IDs, distinct not-found cases, non-topic IDs, integrity failures |
-| `ApiMethodAndFormatTests` | 7 | 405 for writes, JSON output, unknown routes, redirect, sanitized 500 |
-| `AdminAndSessionCompatibilityTests` | 3 | Admin login still works; the API ignores sessions |
-| `RealSampleApiTests` | 7 | Full FM-S100 Rev 2 through the API, compared with the contract sample, with XML parsing blocked to prove the API reads only the database |
-
-### Not covered
-
-- A run on a PostgreSQL server. The configuration is tested; the suite itself has only been run on SQLite.
-- Ingesting the other seven sample manuals in automated tests (they were ingested manually during verification).
-- Load, concurrency and performance testing.
-- Deployment configuration and authentication, which do not exist yet.
+| File | Covers |
+|---|---|
+| `documents/tests.py` | XML validation, metadata, hierarchy, content blocks, normalization, ingestion, failures and rollback, tree integrity |
+| `documents/test_api.py` | Revision status, library, navigation, topics, deep links, methods and formats, real-sample checks against the contract sample, query counts |
+| `documents/test_access.py` | Fleet, role, history and overlap access on every endpoint; deep links by date; configuration safety |
+| `documents/test_security.py`, `test_offline.py` | Write permissions, spoofed identity, signed tokens, offline packages |
+| `documents/test_annotations.py` | Annotation sync, ownership and the four carry-forward cases |
+| `documents/test_revision_diff.py`, `test_search.py` | Revision comparison; search and filters |
+| `documents/test_pdf_rendition.py`, `test_pdf_only.py` | PDF outline mapping; PDF-only ingestion |
+| `documents/test_audit.py`, `test_authoring.py` | Audit log and verification; drafts and publishing |
+| `config/tests.py` | Database selection |
+| `udl_integration/tests/` | Team A client, package validation, installation, sync, acknowledgment, forms, marking-only refresh, synchronization lock |
