@@ -101,6 +101,18 @@ class MarkingRefreshTests(TempStoreMixin, APITestCase):
         sync.run_cycle(portal)
         self.assertNotIn(("tree", 11), portal.calls)
 
+    def test_reader_marking_follows_the_refresh(self):
+        def ssi_topics():
+            nav = self.client.get(f"/api/documents/{DOC}/revisions/1/navigation/").json()
+            topics = [t for c in nav["chapters"] for s in c["sections"] for t in s["topics"]]
+            return [t["id"] for t in topics if t.get("ssi")]
+
+        self.client.force_authenticate(manager("boss"))
+        self.assertEqual(ssi_topics(), ["fmt1-t0001"])
+        sync.run_cycle(MarkingPortal())
+        # The marking moves: t0001 is no longer SSI, t0002 now is.
+        self.assertEqual(ssi_topics(), ["fmt1-t0002"])
+
     def test_unchanged_content_version_makes_no_calls(self):
         portal = MarkingPortal(content_version=1)
         sync.run_cycle(portal)
