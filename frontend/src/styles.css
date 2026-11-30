@@ -694,6 +694,79 @@ time,
   font-weight: 700;
 }
 
+/* A title may wrap between words, never between letters: the global "anywhere" rule
+   let the title column collapse to one character when the other columns filled the row. */
+.document-table h2,
+.document-table .document-id {
+  overflow-wrap: break-word;
+}
+
+/* iPad portrait and narrower: each document takes two lines. The title gets the full first
+   line next to Open; revision, revision date, effective date and status share the second,
+   each with its column name. Landscape and desktop keep the table. */
+@media (max-width: 1099px) {
+  .document-table,
+  .document-table tbody {
+    display: block;
+  }
+
+  .document-table thead {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .document-table tbody tr {
+    display: grid;
+    /* Fixed tracks so the second-line columns line up from row to row. */
+    grid-template-columns: 4rem 14rem minmax(0, 1fr) minmax(0, 1fr) 8.5rem;
+    grid-template-areas:
+      "type title title title open"
+      "type revision revised effective status";
+    align-items: center;
+    column-gap: 1rem;
+    row-gap: 0.6rem;
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .document-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .document-table td {
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .document-table td:nth-child(1) { grid-area: type; align-self: start; }
+  .document-table td:nth-child(2) { grid-area: title; width: auto; }
+  .document-table td:nth-child(3) { grid-area: revision; }
+  .document-table td:nth-child(4) { grid-area: revised; }
+  .document-table td:nth-child(5) { grid-area: effective; }
+  .document-table td:nth-child(6) { grid-area: status; white-space: normal; }
+  .document-table td:nth-child(7) { grid-area: open; justify-self: end; }
+  .document-table td[colspan] { grid-column: 2 / -1; }
+  .document-table td:nth-child(3) select { max-width: 100%; }
+
+  .document-table td:nth-child(3)::before,
+  .document-table td:nth-child(4)::before,
+  .document-table td:nth-child(5)::before {
+    display: block;
+    margin-bottom: 0.2rem;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+
+  .document-table td:nth-child(3)::before { content: "Revision"; }
+  .document-table td:nth-child(4)::before { content: "Revision date"; }
+  .document-table td:nth-child(5)::before { content: "Effective date"; }
+}
+
 .document-table .revision-selector span {
   position: absolute;
   overflow: hidden;
