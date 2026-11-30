@@ -6,6 +6,8 @@ they serve no manual content: installed revisions are read through the
 existing ``/api/documents/...`` endpoints.
 """
 
+import logging
+
 from django.conf import settings
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import BasePermission
@@ -15,9 +17,19 @@ from documents import access
 from documents.models import DocumentVersion
 from documents.api_errors import AUTHENTICATION_REQUIRED, FEATURE_DISABLED, ApiError
 from documents.permissions import AUTHENTICATION
+from udl_integration import forms as form_rules
 from udl_integration import sync
-from udl_integration.client import UdlError
+from udl_integration.client import (
+    UdlAuthError,
+    UdlBadRequest,
+    UdlClient,
+    UdlConfigurationError,
+    UdlError,
+    UdlNotFound,
+)
 from udl_integration.models import PublishEvent, ReleasedPackage
+
+logger = logging.getLogger(__name__)
 
 
 class SignedInIntegrationAccess(BasePermission):
@@ -145,3 +157,105 @@ def request_download(request, revision_id: int):
         raise ApiError(503, "portal_unavailable", "The admin portal could not be reached; try again later.") from error
     code = 200 if record.status == ReleasedPackage.Status.INSTALLED else 502
     return Response({"package": _package(record), "errors": report.errors}, status=code)
+
+
+# -- Forms (spec section 13) -------------------------------------------------
+
+
+def _client():
+    try:
+        return UdlClient()
+    except UdlConfigurationError as error:
+        raise ApiError(503, "portal_not_configured", "The admin portal connection is not configured on this server.") from error
+
+
+def _open_forms(request) -> list[dict]:
+    """The portal's open forms this caller may see (forms tied to a manual follow fleet access)."""
+    try:
+        raw = _client().forms()
+        forms, skipped = form_rules.normalize_forms(raw)
+    except form_rules.FormShapeError as error:
+        raise ApiError(502, "portal_bad_response", f"The admin portal returned forms this app cannot read: {error}") from None
+    except UdlAuthError as error:
+        logger.error("Admin portal refused the consumer token while listing forms: %s", error)
+        raise ApiError(502, "portal_refused", "The admin portal refused this app's credentials.") from None
+    except UdlError as error:
+        raise ApiError(503, "portal_unavailable", "The admin portal could not be reached; try again later.") from error
+    for note in skipped:
+        logger.warning("Skipped a form from the admin portal: %s", note)
+    visible = _visible_doc(request)
+    return [form for form in forms if form["docId"] is None or visible(form["docId"])]
+
+
+def _form_or_404(request, form_id: int) -> dict:
+    for form in _open_forms(request):
+        if form["id"] == form_id:
+            return form
+    raise ApiError(404, "form_not_found", f"Form {form_id} is not open or does not exist.")
+
+
+@api_view(["GET"])
+@authentication_classes(AUTHENTICATION)
+@permission_classes([SignedInIntegrationAccess])
+def forms(request):
+    return Response({"forms": _open_forms(request)})
+
+
+@api_view(["GET"])
+@authentication_classes(AUTHENTICATION)
+@permission_classes([SignedInIntegrationAccess])
+def form_detail(request, form_id: int):
+    return Response({"form": _form_or_404(request, form_id), "submittedBy": form_rules.submitted_by(request.user)})
+
+
+@api_view(["POST"])
+@authentication_classes(AUTHENTICATION)
+@permission_classes([SignedInIntegrationAccess])
+def form_submit(request, form_id: int):
+    body = request.data
+    if not isinstance(body, dict):
+        raise ApiError(400, "invalid_form", "Send {\"answers\": {field id: value}}.", {"fields": {"answers": [form_rules.BODY_SHAPE]}})
+    if "submittedBy" in body:
+        raise ApiError(
+            400,
+            "invalid_form",
+            "submittedBy is set by the server from the signed-in account; do not send it.",
+            {"fields": {"submittedBy": ["Set by the server from the signed-in account."]}},
+        )
+    unknown = sorted(set(body) - {"answers"})
+    if unknown:
+        raise ApiError(400, "invalid_form", "Send only {\"answers\": {...}}.", {"fields": {"answers": [f"Unexpected key: {', '.join(unknown)}."]}})
+    form = _form_or_404(request, form_id)
+    answers, errors = form_rules.validate_answers(form, body.get("answers"))
+    if errors:
+        raise ApiError(400, "invalid_form", "Correct the highlighted fields and send the form again.", {"fields": errors})
+    who = form_rules.submitted_by(request.user)
+    try:
+        result = _client().submit_form(form_id, who, answers)
+    except UdlBadRequest as error:
+        raise ApiError(
+            400,
+            "invalid_form",
+            "The admin portal refused the form; correct the highlighted fields and send it again.",
+            {"fields": form_rules.portal_field_errors(error.body)},
+        ) from None
+    except UdlNotFound:
+        raise ApiError(404, "form_not_found", f"Form {form_id} is not open or does not exist.") from None
+    except UdlAuthError as error:
+        logger.error("Admin portal refused the consumer token on a form submission: %s", error)
+        raise ApiError(502, "portal_refused", "The admin portal refused this app's credentials.") from None
+    except UdlError as error:
+        # Not retried: the portal may or may not have filed it.
+        raise ApiError(
+            503,
+            "submission_outcome_unknown",
+            "The admin portal did not confirm the submission. It may not have been received; "
+            "check with the form's recipients before sending it again.",
+        ) from error
+    if not isinstance(result, dict) or not isinstance(result.get("id"), int):
+        raise ApiError(502, "portal_bad_response", "The admin portal accepted the form but did not return its id.")
+    logger.info("Form %s submitted by %s as portal submission %s", form_id, who, result["id"])
+    return Response(
+        {"formId": form_id, "id": result["id"], "submittedAt": result.get("submittedAt"), "submittedBy": who},
+        status=201,
+    )
