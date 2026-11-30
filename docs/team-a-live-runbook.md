@@ -29,7 +29,7 @@ Never put the token in a file, a commit, a chat, a screenshot or a slide. Our ba
 
 ```sh
 python backend/manage.py migrate
-(cd backend && python manage.py test udl_integration)        # expect OK (128 tests)
+(cd backend && python manage.py test udl_integration)        # expect OK (130 tests)
 EFB_ANNOTATION_SYNC_ENABLED=1 python backend/manage.py runserver 127.0.0.1:8001   # terminal 1
 cd frontend && VITE_AUTH_MODE=api VITE_DATA_SOURCE=api npm run dev                # terminal 2
 cd backend                                                                         # terminal 3: commands below
@@ -236,7 +236,7 @@ print("kept at", path)'
 
 This downloads and verifies the package but **does not install or acknowledge it**; Team A's audit records one download. Then:
 
-- `attribute 'compliance' is not allowed` or `attribute 'ssi' is not allowed`: the known gap. Our `sample-data/schema/sample-fltpub.xsd` declares only `id`/`number` on chapter, section and topic and only `id` on blocks, with no `xs:anyAttribute`. Ask Team A for the XSD they validate against. Until then, ask for a package without those attributes for the demo. Don't edit the XSD by hand during the session.
+- `compliance` is allowed: we validate against Team A's authoritative XSD (`backend/documents/schema/udl-fltpub.xsd`). `attribute 'ssi' is not allowed` is correct, because SSI comes from `nodes.json`. Any other `not allowed` attribute is outside Team A's own XSD, so send Team A the message. Don't edit the XSD by hand during the session.
 - Any other XSD message: send Team A the line numbers and messages printed above.
 - To confirm our XSD accepts the client's own files: `python manage.py test documents.tests` (validates the sample XML).
 

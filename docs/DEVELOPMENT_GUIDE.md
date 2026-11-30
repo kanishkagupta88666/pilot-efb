@@ -122,7 +122,7 @@ Port 8001 keeps the pilot backend clear of Team A's backend, which uses 8000 in 
 | `python backend/manage.py ingest_xml <path> --replace` | Re-ingest a revision that is already stored |
 | `python backend/manage.py ingest_pdf <path>` | Store one PDF-only document |
 | `python backend/manage.py runserver 127.0.0.1:8001` | Start the development API server |
-| `(cd backend && python manage.py test)` | Run all 419 backend tests (Django finds no tests when run from the root without `cd`) |
+| `(cd backend && python manage.py test)` | Run all 423 backend tests (Django finds no tests when run from the root without `cd`) |
 | `(cd backend && python manage.py test documents.test_api)` | Run only the API tests |
 | `python backend/manage.py check` | Run Django's configuration checks |
 | `python backend/manage.py makemigrations --check --dry-run` | Confirm no migration is missing |

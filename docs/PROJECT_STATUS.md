@@ -20,8 +20,8 @@ Pilot EFB is a complete prototype, integrated on `main` (merge of pull request #
 
 | Suite | Result |
 |---|---:|
-| Backend, SQLite | 419 passed |
-| Backend, PostgreSQL | 419 passed |
+| Backend, SQLite | 423 passed |
+| Backend, PostgreSQL | 423 passed |
 | Frontend unit | 138 passed |
 | Playwright regression | 38 passed |
 | Playwright signed-in workflows | 14 passed |
@@ -36,7 +36,7 @@ The integration with Team A is validated against mocked responses, synthetic rel
 - SSI topics are marked, not restricted; see [ACCESS_CONTROL.md](ACCESS_CONTROL.md).
 - Reader acknowledgment is stored on the device.
 - `melItem` blocks in the MEL sample are skipped during ingestion.
-- The sample XSD refuses `compliance` and `ssi` attributes that Team A's specification permits in `content.xml`.
+- `content.xml` is validated against Team A's authoritative XSD, which adds an optional `compliance` attribute. `ssi` attributes are refused, because SSI is carried in `nodes.json`.
 - No production deployment, HTTPS or web server configuration is included.
 
 ## Delivery history

@@ -122,7 +122,7 @@ Afterwards: `unset UDL_EFB_TOKEN`. Because a LAN connection over plain HTTP expo
 
 ## Open items for Team A
 
-1. **`compliance` attributes in `content.xml`** (full investigation under "Compliance attributes and the XSD"). Spec 9 puts `compliance="IOSA ETOPS"` on elements, but our copy of `sample-data/schema/sample-fltpub.xsd` does not allow that attribute (none of the sample XML files uses it). A package whose `content.xml` carries it is refused at XSD validation. This is tested and pinned in `test_compliance_attributes_in_content_xml_are_refused_by_the_local_schema`. Confirm with Team A whether their `content.xml` will include it. If it will, add `<xs:attribute name="compliance" type="xs:string" use="optional"/>` to the chapter, section, topic and block types in the XSD (or take Team A's XSD), then update that test.
+1. **`compliance` attributes in `content.xml`: resolved 30 November 2026.** Team A confirmed that its XSD (`backend/core/schema/sample-fltpub.xsd`, branch add/fixes 23e6090) is authoritative. It is the client's schema plus an optional `compliance` attribute (`xs:NMTOKENS`) on chapters, sections, topics and blocks. We validate against a copy, `backend/documents/schema/udl-fltpub.xsd`, and the client's `sample-data/schema/sample-fltpub.xsd` stays unchanged. See "Compliance attributes and the XSD".
 2. The network path (spec 4.1/22.3), the consumer name and the token handover through a private channel.
 3. Confirm with Team A that packages for user-download documents appear in `packages` with `download: "user"`, so acceptance test 8 can be shown.
 4. Run acceptance tests 9–11 (changes key, annotation cases, deep links) against FM-S100 packages from Team A's server. These use the client's sample files, not the synthetic test data.
@@ -200,7 +200,9 @@ Reproduced with the synthetic manual (`backend/udl_integration/tests/factory.py`
 
 Why: the XSD declares only `id` and `number` on chapter, section and topic, only `id` on blocks (plus the MEL attributes), and no `xs:anyAttribute`. None of the eight sample XML files uses `compliance`. Spec 9 is inconsistent with itself: the tree lists `compliance?` on every element, but it also says the file is "validated against the client's `sample-fltpub.xsd`", and "the client's production schema, SSI attribute, link attribute and compliance attribute will be confirmed separately; the format version will change with them".
 
-Decision: **the XSD is unchanged.** No authoritative schema with `compliance` exists, and relaxing the client's schema on our side alone would accept files Team A's own validation might reject. Consequence: a package whose `content.xml` carries `compliance` (or `ssi`) attributes is refused at installation with the error above, and nothing is installed. Compliance tags in `nodes.json` and `manifest.revision.compliance` are unaffected, because they don't go through the XSD. Needed from Team A: whether their `content.xml` includes these attributes and, if so, the XSD they validate against. If they supply it, swap it in and update `test_compliance_attributes_in_content_xml_are_refused_by_the_local_schema`.
+Earlier decision (until 30 November): the XSD stayed unchanged until an authoritative schema existed.
+
+**Resolution, 30 November 2026.** Team A confirmed its extended XSD as authoritative: the client's schema plus `<xs:attribute name="compliance" type="xs:NMTOKENS"/>` on the eight element types, and nothing else. `documents/xml_validation.py` now validates against a copy of it, `backend/documents/schema/udl-fltpub.xsd`; `CLIENT_XSD_PATH` keeps the client's original. Secure parsing, permanent-ID, cross-reference and ingestion checks are unchanged. Every client sample is still valid, and Team A's `WOM_Rev9_compliance-test.xml` is now accepted. `ssi` is still refused, because SSI is carried per topic in `nodes.json` and is not an XML attribute. A comma-separated compliance value is refused too. `documents.tests.AuthoritativeSchemaTests` pins that compliance is the only difference between the two schemas.
 
 ## Synchronization lock
 
@@ -250,7 +252,7 @@ From the acceptance review against specification v1.0:
 | Acknowledgment refused as "not released" | Fixed. It is recorded and not retried every cycle; it is retried when the package appears in the packages list |
 | Test 13, forms | Backend built on `feature/team-a-acceptance-completion` (see "Forms"); the frontend screen is Terminal 1's |
 | Marking-only updates (new `contentVersion` without a new release) | Built on `feature/team-a-acceptance-completion` (see "Marking-only updates") |
-| `compliance=` attributes in `content.xml` | Open with Team A: the local `sample-fltpub.xsd` refuses them |
+| `compliance=` attributes in `content.xml` | Accepted (Team A's authoritative XSD, 30 November). `ssi=` is still refused |
 
 For the live run, set `UDL_POLL_INTERVAL=30`.
 
@@ -323,7 +325,7 @@ If the JSON has an error starting `Markings for …`, the revision is flagged st
 | `UdlNetworkError` / timeouts | Check host, port and firewall. `curl -i $UDL_BASE_URL/api/public/packages/` should get 401, not hang. Otherwise use the file fallback (test 14) |
 | `skipped: "Another synchronization is running."` | Another `udl_sync` is running. Stop it; a lease left by a crash frees itself after `UDL_SYNC_LOCK_SECONDS` |
 | Package `failed` with a checksum or identity error | It is retried automatically, up to 5 times. Send the error text to Team A. A pilot's Download retries regardless |
-| `content.xml was refused … attribute 'compliance' is not allowed` | Team A's XML carries attributes our XSD doesn't allow (see "Compliance attributes and the XSD"). Ask for their XSD; use a package without them for the demo |
+| `content.xml was refused … attribute '<x>' is not allowed` | Team A's XML carries an attribute outside its own authoritative XSD (`compliance` is allowed). Send Team A the message and line |
 | Ack failed | It is retried next cycle without reinstalling. "Not released to this app" waits until the package is listed |
 | Forms 503 `submission_outcome_unknown` | Don't resubmit blindly. Ask Team A whether it arrived in the inbox |
 
@@ -334,7 +336,7 @@ Afterwards: `unset UDL_EFB_TOKEN` in every terminal and ask Team A to deactivate
 1. Host, port and network path; a demo consumer token through a private channel; the consumer name.
 2. Released packages: one automatic, one user-download, FM-S100 15 JUL 2026 and 01 DEC 2026, and a PDF-only bulletin.
 3. A revision id not released to us (test 6).
-4. Whether `content.xml` carries `compliance`/`ssi` attributes, and their XSD if so.
+4. Resolved: `content.xml` may carry `compliance`, validated against Team A's XSD. SSI is not an XML attribute.
 5. An open form with a recipient (test 13), and confirmation of their 400 message format.
 6. The pilot-side SSI policy: who may read SSI topics, and whether offline storage of SSI is allowed.
 7. An outbox pickup for the file fallback (test 14).

@@ -411,7 +411,7 @@ Run from `backend/` with the virtual environment active:
 python manage.py test
 ```
 
-On SQLite the test database is temporary; on PostgreSQL (with the variables from [Database selection](#database-selection)) Django creates and drops `test_<name>`. The suite has 419 tests and passes on both databases.
+On SQLite the test database is temporary; on PostgreSQL (with the variables from [Database selection](#database-selection)) Django creates and drops `test_<name>`. The suite has 423 tests and passes on both databases.
 
 | File | Covers |
 |---|---|
