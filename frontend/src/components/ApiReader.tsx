@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
+  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
 } from "react-router-dom";
 import {
   getDocumentLibraryFromApi,
+  getNodeChangesFromApi,
   getRevisionNavigationFromApi,
   getTopicContentFromApi,
   type ApiClientError,
@@ -14,12 +16,23 @@ import {
 import type {
   Chapter,
   DocumentRevision,
+  NodeChangesResponse,
   RevisionNavigationResponse,
   TopicContentResponse,
 } from "../types/api";
 import { ContentBlocks } from "./ContentBlocks";
+import { OnThisPage } from "./OnThisPage";
+import { YourAnnotations } from "./YourAnnotations";
+import { useAnnotations as useAnnotationStatuses } from "./Annotations";
+import { displayNumber, Outline, topicTrail } from "./Outline";
+import { ReaderLayout } from "./ReaderLayout";
 import { ApiErrorState, EmptyState, LoadingState } from "./RequestStates";
+import { RevisionAlert } from "./RevisionAlert";
 import { RevisionSelector } from "./RevisionSelector";
+import { TopicHeader } from "./TopicHeader";
+import { recordAudit } from "../utils/auditLog";
+
+const PdfPrintView = lazy(() => import("./PdfPrintView"));
 
 type PageData =
   | { key: string; status: "loading" }
@@ -30,6 +43,12 @@ type PageData =
       navigation: RevisionNavigationResponse;
       revisions: DocumentRevision[];
     };
+
+type ChangesData =
+  | { status: "none" }
+  | { status: "loading" }
+  | { status: "unavailable"; message: string }
+  | { status: "ready"; changes: NodeChangesResponse };
 
 type TopicData =
   | { status: "idle" }
@@ -71,96 +90,18 @@ function findTopicParents(chapters: Chapter[], topicId: string) {
   return undefined;
 }
 
-function Outline({
-  chapters,
-  activeTopicId,
-  expandedChapters,
-  expandedSections,
-  targetId,
-  onToggleChapter,
-  onToggleSection,
-  onSelectTopic,
-}: {
-  chapters: Chapter[];
-  activeTopicId: string;
-  expandedChapters: Set<string>;
-  expandedSections: Set<string>;
-  targetId?: string;
-  onToggleChapter: (id: string) => void;
-  onToggleSection: (id: string) => void;
-  onSelectTopic: (id: string) => void;
-}) {
-  return (
-    <ul className="outline-chapter-list">
-      {chapters.map((chapter) => {
-        const chapterExpanded = expandedChapters.has(chapter.id);
-        return (
-          <li className="outline-chapter" key={chapter.id}>
-            <button
-              aria-expanded={chapterExpanded}
-              className={`outline-toggle outline-toggle--chapter${targetId === chapter.id ? " content-block--targeted" : ""}`}
-              id={chapter.id}
-              onClick={() => onToggleChapter(chapter.id)}
-              type="button"
-            >
-              <span aria-hidden="true" className="disclosure-indicator">
-                {chapterExpanded ? "−" : "+"}
-              </span>
-              <span>{chapter.number} {chapter.title}</span>
-            </button>
-            {chapterExpanded && (
-              <ul className="outline-section-list">
-                {chapter.sections.map((section) => {
-                  const sectionExpanded = expandedSections.has(section.id);
-                  return (
-                    <li className="outline-section" key={section.id}>
-                      <button
-                        aria-expanded={sectionExpanded}
-                        className={`outline-toggle outline-toggle--section${targetId === section.id ? " content-block--targeted" : ""}`}
-                        id={section.id}
-                        onClick={() => onToggleSection(section.id)}
-                        type="button"
-                      >
-                        <span aria-hidden="true" className="disclosure-indicator">
-                          {sectionExpanded ? "−" : "+"}
-                        </span>
-                        <span>{section.number} {section.title}</span>
-                      </button>
-                      {sectionExpanded && (
-                        <ul className="outline-topic-list">
-                          {section.topics.map((topic) => (
-                            <li key={topic.id}>
-                              <button
-                                aria-current={activeTopicId === topic.id ? "page" : undefined}
-                                className={`outline-item${activeTopicId === topic.id ? " outline-item--active" : ""}`}
-                                onClick={() => onSelectTopic(topic.id)}
-                                type="button"
-                              >
-                                <span className="outline-item__title">
-                                  {topic.number} {topic.title}
-                                </span>
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
 export function ApiReader() {
   const { docId = "", revision: revisionParam = "" } = useParams();
   const revision = parseRevision(revisionParam);
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  // Set when the reader was opened from a search result, so the pilot can
+  // go back to the same results.
+  const fromSearch =
+    typeof (location.state as { fromSearch?: unknown } | null)?.fromSearch === "string"
+      ? (location.state as { fromSearch: string }).fromSearch
+      : undefined;
   const topicIdParam = searchParams.get("topicId") ?? undefined;
   const targetNodeId = searchParams.get("nodeId") ?? undefined;
   const targetTypeParam = searchParams.get("targetType") ?? undefined;
@@ -184,6 +125,9 @@ export function ApiReader() {
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [completedChecks, setCompletedChecks] = useState<Record<string, boolean>>({});
   const [highlightedTargetId, setHighlightedTargetId] = useState<string>();
+  const [changesData, setChangesData] = useState<ChangesData>({ status: "none" });
+  const [showChanges, setShowChanges] = useState(true);
+  const [viewMode, setViewMode] = useState<"interactive" | "print">("interactive");
 
   useEffect(() => {
     if (!docId || revision === undefined) {
@@ -277,6 +221,8 @@ export function ApiReader() {
 
   useEffect(() => {
     if (!navigation) return;
+    // The topic was just picked in the contents (selectTopic); the outline is already right.
+    if (topicIdParam && topicIdParam === selectedTopicId && !targetNodeId) return;
     const defaultTopicId = firstTopic(navigation.chapters);
     const nextTopicId = topicIdParam ?? defaultTopicId;
 
@@ -318,7 +264,9 @@ export function ApiReader() {
     const sectionId = requestedSectionId ?? parents?.sectionId;
     setExpandedChapters(chapterId ? new Set([chapterId]) : new Set());
     setExpandedSections(sectionId ? new Set([sectionId]) : new Set());
-    if (requestedChapterId || requestedSectionId) setNavigationOpen(true);
+    // Show the sidebar only when the link targets a chapter or section, which is highlighted there.
+    // For anything else it would cover the content the link points at on narrow screens.
+    setNavigationOpen(targetTypeParam === "chapter" || targetTypeParam === "section");
   }, [
     navigation,
     topicIdParam,
@@ -372,6 +320,81 @@ export function ApiReader() {
     return () => controller.abort();
   }, [docId, navigation, selectedTopicId, retryTopic]);
 
+  // The server's check of where each annotated text sits in this revision (moved, changed, removed).
+  const { statuses: annotationStatuses, checked: annotationsChecked } = useAnnotationStatuses(
+    docId,
+    pageData.status === "ready" ? pageData.navigation.version.revision : undefined,
+  );
+
+  // Audit: which revision and topic the person had open, and how they got there.
+  const loggedView = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (pageData.status !== "ready" || topicData.status !== "ready") return;
+    const key = `${docId}/${pageData.navigation.version.revision}/${topicData.topic.id}/${viewMode}`;
+    if (loggedView.current === key) return;
+    loggedView.current = key;
+    const revision = pageData.navigation.version.revision;
+    const status = pageData.revisions.find((entry) => entry.revision === revision)?.status;
+    void recordAudit(viewMode === "print" ? "pdf.viewed" : "document.opened", {
+      documentId: docId,
+      revision,
+      nodeId: topicData.topic.id,
+      details: {
+        topicNumber: topicData.topic.number,
+        topicTitle: topicData.topic.title,
+        revisionStatus: status,
+        via: fromSearch ? "search" : targetNodeId ? "link" : "browse",
+        ...(targetNodeId && targetNodeId !== topicData.topic.id ? { target: targetNodeId } : {}),
+      },
+    });
+  }, [docId, pageData, topicData, viewMode, fromSearch, targetNodeId]);
+
+  const previousRevision = useMemo(() => {
+    if (pageData.status !== "ready" || revision === undefined) return undefined;
+    const earlier = pageData.revisions
+      .map((entry) => entry.revision)
+      .filter((value) => value < revision);
+    return earlier.length ? Math.max(...earlier) : undefined;
+  }, [pageData, revision]);
+
+  useEffect(() => {
+    if (!navigation || !selectedTopicId) {
+      setChangesData({ status: "none" });
+      return;
+    }
+    // Pilots do not see superseded revisions in the library, but may still
+    // compare with the one just before (backend/documents/access.py): leave
+    // "from" out and the server picks the previous revision.
+    const controller = new AbortController();
+    setChangesData({ status: "loading" });
+    void getNodeChangesFromApi(
+      docId,
+      selectedTopicId,
+      previousRevision,
+      navigation.version.revision,
+      controller.signal,
+    ).then((result) => {
+      if (controller.signal.aborted) return;
+      if (!result.ok && result.error.code === "NO_PREVIOUS_REVISION") {
+        setChangesData({ status: "none" });
+        return;
+      }
+      if (
+        !result.ok ||
+        result.data.topicId !== selectedTopicId ||
+        result.data.toRevision !== navigation.version.revision
+      ) {
+        setChangesData({
+          status: "unavailable",
+          message: "Changes since the previous revision could not be loaded.",
+        });
+        return;
+      }
+      setChangesData({ status: "ready", changes: result.data });
+    });
+    return () => controller.abort();
+  }, [docId, navigation, selectedTopicId, previousRevision]);
+
   useEffect(() => {
     if (pageData.status !== "ready" || topicData.status !== "ready" || !targetNodeId) {
       return;
@@ -414,13 +437,22 @@ export function ApiReader() {
   const selectTopic = (id: string) => {
     setSelectedTopicId(id);
     setTopicData({ status: "loading" });
-    setSearchParams({});
+    // Keep the topic in the address, so a reload or a shared link opens the same topic.
+    setSearchParams({ topicId: id }, { state: location.state });
     setHighlightedTargetId(undefined);
     setNavigationOpen(false);
   };
 
   const toggleCheck = (id: string) => {
     setCompletedChecks((previous) => ({ ...previous, [id]: !previous[id] }));
+  };
+
+  const resetChecks = (checkIds: string[]) => {
+    setCompletedChecks((previous) => {
+      const next = { ...previous };
+      for (const id of checkIds) delete next[id];
+      return next;
+    });
   };
 
   if (pageData.key !== routeKey || pageData.status === "loading") {
@@ -453,6 +485,7 @@ export function ApiReader() {
   }
 
   const metadata = pageData.navigation.version.metadata;
+  const changes = changesData.status === "ready" ? changesData.changes : undefined;
   const targetIsOutlineNode = pageData.navigation.chapters.some(
     (chapter) =>
       chapter.id === targetNodeId ||
@@ -462,124 +495,285 @@ export function ApiReader() {
     targetIsOutlineNode &&
     Boolean(requestedChapterId || requestedSectionId);
 
+  // The loaded topic once it is ready; until then, the entry selected in the outline.
+  const headingTopic =
+    topicData.status === "ready" ? topicData.topic : selectedOutlineTopic;
+
   return (
-    <main className={`reader-page${navigationOpen ? " reader-page--navigation-open" : ""}`}>
-      <header className="reader-toolbar">
-        <Link className="reader-brand" to="/">Pilot EFB</Link>
-        <Link className="button button--secondary" to="/">Back to library</Link>
-        <button
-          aria-expanded={navigationOpen}
-          className="button button--secondary navigation-toggle"
-          onClick={() => setNavigationOpen((open) => !open)}
-          type="button"
-        >
-          {navigationOpen ? "Close navigation" : "Open navigation"}
-        </button>
-      </header>
-      <div className="reader-layout">
-        <aside
-          aria-label="Document navigation"
-          className={`reader-navigation${navigationOpen ? " reader-navigation--open" : ""}`}
-        >
-          <div className="navigation-heading">
-            <h2>Contents</h2>
-            <button
-              aria-label="Close navigation"
-              className="icon-button navigation-close"
-              onClick={() => setNavigationOpen(false)}
-              type="button"
+    <ReaderLayout
+      actions={
+        <>
+          {fromSearch ? (
+            <Link className="button button--secondary" to={fromSearch}>Back to search results</Link>
+          ) : (
+            <Link className="button button--secondary" to="/">Back to library</Link>
+          )}
+          <Link className="button button--secondary" to="/search">Search</Link>
+          {metadata.source !== "pdf-only" && (
+            <Link
+              className="button button--secondary"
+              to={`/author/${encodeURIComponent(docId)}${selectedTopicId ? `?topicId=${encodeURIComponent(selectedTopicId)}` : ""}`}
             >
-              ×
-            </button>
-          </div>
-          <p className="navigation-document">{metadata.title}</p>
-          <Outline
-            activeTopicId={selectedTopicId ?? ""}
-            chapters={pageData.navigation.chapters}
-            expandedChapters={expandedChapters}
-            expandedSections={expandedSections}
-            onSelectTopic={selectTopic}
-            onToggleChapter={(id) =>
-              toggle(expandedChapters, id, setExpandedChapters)
-            }
-            onToggleSection={(id) =>
-              toggle(expandedSections, id, setExpandedSections)
-            }
-            targetId={highlightedTargetId}
+              Edit
+            </Link>
+          )}
+        </>
+      }
+      aside={
+        <>
+          <OnThisPage blocks={topicData.status === "ready" ? topicData.topic.blocks : []} />
+          <YourAnnotations
+            docId={docId}
+            offline={annotationsChecked === "offline"}
+            revision={pageData.navigation.version.revision}
+            statuses={annotationStatuses}
+            topic={selectedOutlineTopic}
           />
-        </aside>
-        {navigationOpen && (
-          <button
-            aria-label="Close navigation drawer"
-            className="navigation-backdrop"
-            onClick={() => setNavigationOpen(false)}
-            type="button"
+          <RevisionRail
+            changesData={changesData}
+            docId={docId}
+            approximate={metadata.source === "pdf-only"}
+            onToggleChanges={() => setShowChanges((value) => !value)}
+            placement="panel"
+            previousRevision={changesData.status === "ready" ? changesData.changes.fromRevision : previousRevision}
+            revision={pageData.navigation.version.revision}
+            showChanges={showChanges}
           />
+        </>
+      }
+      breadcrumbs={[
+        pageData.navigation.document.docType,
+        ...topicTrail(pageData.navigation.chapters, selectedTopicId),
+      ]}
+      detail={`${docId} · Revision ${pageData.navigation.version.revision}`}
+      navigationOpen={navigationOpen}
+      onNavigationOpenChange={setNavigationOpen}
+      outline={
+        <Outline
+          activeTopicId={selectedTopicId ?? ""}
+          chapters={pageData.navigation.chapters}
+          expandedChapters={expandedChapters}
+          expandedSections={expandedSections}
+          onSelectTopic={selectTopic}
+          onToggleChapter={(id) =>
+            toggle(expandedChapters, id, setExpandedChapters)
+          }
+          onToggleSection={(id) =>
+            toggle(expandedSections, id, setExpandedSections)
+          }
+          targetId={highlightedTargetId}
+        />
+      }
+      status={{
+        number: headingTopic?.number,
+        location: topicTrail(pageData.navigation.chapters, selectedTopicId).slice(1).join(" — "),
+        classification: metadata.classification,
+        revision: pageData.navigation.version.revision,
+        effectiveDate: metadata.effectiveDate,
+      }}
+      title={metadata.title}
+    >
+      <RevisionAlert
+        docId={docId}
+        revision={pageData.navigation.version.revision}
+        revisions={pageData.revisions}
+      />
+      <TopicHeader
+        ssi={topicData.status === "ready" && topicData.topic.ssi === true}
+        effectiveDate={metadata.effectiveDate}
+        id={headingTopic === selectedOutlineTopic ? undefined : headingTopic?.id}
+        number={headingTopic && displayNumber(headingTopic.number, headingTopic.title)}
+        revisionDate={metadata.revisionDate}
+        revisionSelector={
+          <RevisionSelector
+            onChange={(nextRevision) =>
+              navigate(`/reader/${encodeURIComponent(docId)}/${nextRevision}`)
+            }
+            revisions={pageData.revisions}
+            selectedRevision={pageData.navigation.version.revision}
+          />
+        }
+        targeted={
+          topicData.status === "ready" &&
+          highlightedTargetId === topicData.topic.id
+        }
+        status={pageData.revisions.find((entry) => entry.revision === pageData.navigation.version.revision)?.status}
+        title={headingTopic?.title ?? metadata.title}
+      >
+        {showChanges && changes && changes.status.includes("moved") && changes.previous && (
+          <p className="topic-change-note topic-change-note--moved">
+            Moved in this revision from {changes.previous.number} (
+            {changes.previous.section.number} {changes.previous.section.title}).
+          </p>
         )}
-        <section aria-label="Document content" className="reader-main">
-          <div className="document-heading">
-            <p className="eyebrow">{docId} · Revision {revision}</p>
-            {topicData.status === "ready" ? (
-              <h1
-                className={highlightedTargetId === topicData.topic.id ? "content-block--targeted" : ""}
-                id={topicData.topic.id}
-              >
-                {topicData.topic.number} {topicData.topic.title}
-              </h1>
-            ) : (
-              <h1>{selectedOutlineTopic?.number} {selectedOutlineTopic?.title ?? metadata.title}</h1>
-            )}
-            {targetNodeId && !isChapterOrSectionTarget && topicData.status === "ready" &&
-              targetNodeId !== topicData.topic.id &&
-              !topicData.topic.blocks.some(
-                (block) =>
-                  block.id === targetNodeId ||
-                  (block.type === "checklist" &&
-                    block.checks.some((check) => check.id === targetNodeId)),
-              ) && (
-                <p className="target-unavailable" role="status">
-                  This target is not available in the selected revision.
-                </p>
-              )}
-            <div className="revision-details">
-              <RevisionSelector
-                onChange={(nextRevision) =>
-                  navigate(`/reader/${encodeURIComponent(docId)}/${nextRevision}`)
+        {showChanges && changes && changes.status.includes("added") && (
+          <p className="topic-change-note topic-change-note--added">
+            New topic in Revision {changes.toRevision}.
+          </p>
+        )}
+        {/* MEL items are not sent by the API yet, so say so instead of leaving them out silently. */}
+        {metadata.docType === "MEL" && viewMode === "interactive" && (
+          <p className="content-gap-note" role="note">
+            The MEL item for this topic (category, number installed, number required and remarks)
+            is not shown here yet. Open Print view (PDF) to see it.
+          </p>
+        )}
+        {targetNodeId && !isChapterOrSectionTarget && topicData.status === "ready" &&
+          targetNodeId !== topicData.topic.id &&
+          !topicData.topic.blocks.some(
+            (block) =>
+              block.id === targetNodeId ||
+              (block.type === "checklist" &&
+                block.checks.some((check) => check.id === targetNodeId)),
+          ) && (
+            <p className="target-unavailable" role="status">
+              This target is not available in the selected revision.
+            </p>
+          )}
+        <div className="view-mode" role="group" aria-label="View">
+          <button
+            aria-pressed={viewMode === "interactive"}
+            className="view-mode__option"
+            onClick={() => setViewMode("interactive")}
+            type="button"
+          >
+            Interactive
+          </button>
+          <button
+            aria-pressed={viewMode === "print"}
+            className="view-mode__option"
+            onClick={() => setViewMode("print")}
+            type="button"
+          >
+            Print view (PDF)
+          </button>
+        </div>
+      </TopicHeader>
+      {topicData.status === "loading" || topicData.status === "idle" ? (
+        <LoadingState label="Loading topic content…" />
+      ) : topicData.status === "error" ? (
+        <ApiErrorState
+          error={topicData.error}
+          onRetry={() => setRetryTopic((value) => value + 1)}
+        />
+      ) : (
+        <div className="reader-body">
+          <RevisionRail
+            changesData={changesData}
+            docId={docId}
+            approximate={metadata.source === "pdf-only"}
+            onToggleChanges={() => setShowChanges((value) => !value)}
+            placement="inline"
+            previousRevision={changesData.status === "ready" ? changesData.changes.fromRevision : previousRevision}
+            revision={pageData.navigation.version.revision}
+            showChanges={showChanges}
+          />
+          {viewMode === "print" ? (
+            <Suspense fallback={<LoadingState label="Loading PDF viewer…" />}>
+              <PdfPrintView
+                changes={changes}
+                comparedRevisions={
+                  changes
+                    ? { from: changes.fromRevision, to: changes.toRevision }
+                    : undefined
                 }
-                revisions={pageData.revisions}
-                selectedRevision={pageData.navigation.version.revision}
+                docId={docId}
+                revision={pageData.navigation.version.revision}
+                showChanges={showChanges}
+                targetNodeId={targetNodeId}
+                topicId={topicData.topic.id}
               />
-              <span>Revision date {metadata.revisionDate}</span>
-              <span>Effective date {metadata.effectiveDate}</span>
-            </div>
-          </div>
-          {topicData.status === "loading" || topicData.status === "idle" ? (
-            <LoadingState label="Loading topic content…" />
-          ) : topicData.status === "error" ? (
-            <ApiErrorState
-              error={topicData.error}
-              onRetry={() => setRetryTopic((value) => value + 1)}
-            />
+            </Suspense>
           ) : (
             <ContentBlocks
+              changes={showChanges && changes ? changes.blocks : undefined}
+              comparedRevisions={
+                changes
+                  ? { from: changes.fromRevision, to: changes.toRevision }
+                  : undefined
+              }
               completedChecks={completedChecks}
               dataSource="api"
               docId={docId}
+              onResetChecks={resetChecks}
               onToggleCheck={toggleCheck}
+              removedTopicsAfter={showChanges && changes ? changes.removedTopicsAfter : []}
               revision={pageData.navigation.version.revision}
               targetNodeId={highlightedTargetId}
               topic={topicData.topic}
             />
           )}
-          <footer className="reader-footer">
-            <span>{metadata.classification}</span>
-            <span>
-              Revision {pageData.navigation.version.revision} · Revision date {metadata.revisionDate} ·
-              Effective date {metadata.effectiveDate}
-            </span>
-          </footer>
-        </section>
-      </div>
-    </main>
+        </div>
+      )}
+    </ReaderLayout>
+  );
+}
+
+function RevisionRail({
+  approximate,
+  changesData,
+  docId,
+  previousRevision,
+  revision,
+  showChanges,
+  onToggleChanges,
+  placement,
+}: {
+  /** Changes found by comparing PDF text, not by client IDs. */
+  approximate: boolean;
+  changesData: ChangesData;
+  docId: string;
+  previousRevision?: number;
+  revision: number;
+  showChanges: boolean;
+  onToggleChanges: () => void;
+  /** Shown in the right panel on wide screens, above the content otherwise. */
+  placement: "panel" | "inline";
+}) {
+  let summary: string;
+  let count = 0;
+  if (previousRevision === undefined) {
+    summary = "This is the earliest revision available, so there is nothing to compare with.";
+  } else if (changesData.status === "ready") {
+    const changes = changesData.changes;
+    count =
+      changes.blocks.filter((block) => block.status !== "unchanged").length +
+      changes.removedTopicsAfter.length +
+      (changes.status.includes("moved") ? 1 : 0);
+    summary =
+      count === 0
+        ? `No changes in this topic since Revision ${previousRevision}.`
+        : `${count} ${count === 1 ? "change" : "changes"} in this topic since Revision ${previousRevision}. Select a change badge to compare in place.`;
+  } else if (changesData.status === "unavailable") {
+    summary = changesData.message;
+  } else {
+    summary = "Checking for changes…";
+  }
+
+  return (
+    <aside aria-label="Revision" className={`reader-context reader-context--${placement}`}>
+      <h2 className="reader-context__heading">
+        Revision <span className="reader-context__count">{count || ""}</span>
+      </h2>
+      {approximate && (
+        <p className="reader-context__approximate">
+          PDF-only document: changes are found by comparing the text of the two PDFs, so they are
+          approximate. A heavily rewritten paragraph shows as removed and added.
+        </p>
+      )}
+      <p>{summary}</p>
+      {previousRevision !== undefined && (
+        <div className="reader-context__actions">
+          <button className="text-button" onClick={onToggleChanges} type="button">
+            {showChanges ? "Hide change bars" : "Show change bars"}
+          </button>
+          <Link
+            to={`/compare/${encodeURIComponent(docId)}?from=${previousRevision}&to=${revision}`}
+          >
+            Compare with previous
+          </Link>
+        </div>
+      )}
+    </aside>
   );
 }

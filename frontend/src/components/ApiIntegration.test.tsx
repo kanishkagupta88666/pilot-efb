@@ -178,14 +178,40 @@ describe("API-backed frontend", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "Synthetic manual" })).toBeTruthy();
-    expect(screen.getByText("2026-07-01")).toBeTruthy();
-    expect(screen.getByText("2026-07-15")).toBeTruthy();
+    expect(screen.getByText("1 Jul 2026")).toBeTruthy();
+    expect(screen.getByText("15 Jul 2026")).toBeTruthy();
+  });
+
+  it("opens the library on the current revision, not the first one listed", async () => {
+    const revisions = library.documents[0].availableRevisions;
+    const withHistory: DocumentLibraryResponse = {
+      documents: [
+        {
+          ...library.documents[0],
+          availableRevisions: [
+            { ...revisions[0], revision: 1, status: "superseded" },
+            { ...revisions[0], revision: 2, status: "current" },
+          ],
+        },
+      ],
+    };
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(jsonResponse(withHistory))));
+    render(
+      <MemoryRouter>
+        <ApiDocumentLibrary />
+      </MemoryRouter>,
+    );
+
+    const selector = (await screen.findByRole("combobox", { name: "Revision" })) as HTMLSelectElement;
+    expect(selector.value).toBe("2");
+    expect(screen.getByText("Current")).toBeTruthy();
   });
 
   it("shows an empty state when the API library has no documents", async () => {
+    // A fresh response per request: the library and its checklists both ask.
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(jsonResponse({ documents: [] })),
+      vi.fn(() => Promise.resolve(jsonResponse({ documents: [] }))),
     );
     render(
       <MemoryRouter>
@@ -205,7 +231,12 @@ describe("API-backed frontend", () => {
         ),
       )
       .mockResolvedValueOnce(jsonResponse(library));
-    vi.stubGlobal("fetch", fetchMock);
+    // The checklists' search-index request is answered separately.
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("/api/search/index/")
+        ? Promise.resolve(jsonResponse({ documents: [] }))
+        : fetchMock(input, init),
+    );
     render(
       <MemoryRouter>
         <ApiDocumentLibrary />
@@ -240,6 +271,9 @@ describe("API-backed frontend", () => {
       "content-block--targeted",
     );
     expect(screen.getByText("SYNTHETIC SAMPLE - NOT FOR OPERATIONAL USE")).toBeTruthy();
+    expect(
+      container.querySelector(".navigation-toggle")?.getAttribute("aria-expanded"),
+    ).toBe(targetType === "chapter" || targetType === "section" ? "true" : "false");
   });
 
   it("does not substitute another revision when the requested revision is unavailable", async () => {
@@ -318,6 +352,7 @@ describe("API-backed frontend", () => {
                   completedChecks={{}}
                   dataSource="api"
                   docId="FM-S100"
+                  onResetChecks={() => undefined}
                   onToggleCheck={() => undefined}
                   revision={2}
                   topic={topic.topic}
@@ -364,7 +399,8 @@ describe("API-backed frontend", () => {
           completedChecks={{}}
           dataSource="api"
           docId="FM-S100"
-          onToggleCheck={() => undefined}
+          onResetChecks={() => undefined}
+                  onToggleCheck={() => undefined}
           revision={2}
           topic={topic.topic}
         />

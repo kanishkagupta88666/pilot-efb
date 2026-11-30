@@ -2,6 +2,9 @@ from collections.abc import Iterable
 from datetime import date
 from typing import Protocol, TypeVar
 
+from zoneinfo import ZoneInfo
+
+from django.conf import settings
 from django.utils import timezone
 
 CURRENT = "current"
@@ -18,11 +21,19 @@ _DatedRevisionT = TypeVar("_DatedRevisionT", bound=_DatedRevision)
 
 
 def current_date() -> date:
-    """Return today's date in the configured Django time zone.
+    """Return today's date where effective dates change (America/Chicago).
 
-    This is the only clock used for revision status, so tests override it here.
+    Effective dates change at midnight America/Chicago (integration spec 5.2
+    and 6), whatever the server's own time zone. This is the only clock used
+    for revision status, so tests override it here.
     """
-    return timezone.localdate()
+    fixed = getattr(settings, "EFB_FIXED_TODAY", None)
+    if fixed:
+        # Browser-test settings only (config/settings_e2e.py), so their
+        # expectations do not change when a sample revision takes effect.
+        return date.fromisoformat(fixed)
+    zone = getattr(settings, "EFB_REVISION_TIME_ZONE", "America/Chicago")
+    return timezone.localdate(timezone=ZoneInfo(zone))
 
 
 def current_revision(
