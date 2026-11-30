@@ -23,6 +23,8 @@ async function revisionsOf(page: Page, docId: string): Promise<Revision[]> {
 /** Selects some words of a paragraph by dragging, as a pilot would. */
 async function selectWords(page: Page, blockId: string) {
   const paragraph = page.locator(`[id="${blockId}"] p`).first();
+  // boundingBox() does not wait; under load the topic may not have rendered yet.
+  await paragraph.waitFor({ state: "visible" });
   const box = (await paragraph.boundingBox())!;
   await page.mouse.move(box.x + 5, box.y + 10);
   await page.mouse.down();

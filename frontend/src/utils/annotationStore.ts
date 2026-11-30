@@ -19,7 +19,7 @@
 import { syncAnnotationsFromApi } from "../api/client";
 import type { Annotation } from "../types/api";
 import { AUTH_ENABLED } from "../auth/runtime";
-import { readSession } from "../auth/session";
+import { isExpired, readSession } from "../auth/session";
 import { eventId, getProfile } from "./deviceIdentity";
 import { ANNOTATION_STORE, localStorageAvailable, openLocalDb, requestResult, transactionDone } from "./localDb";
 
@@ -147,6 +147,10 @@ export function deleteAnnotation(id: string): Promise<void> {
 }
 
 async function syncNow(): Promise<void> {
+  // With sign-in on, the server needs a valid session: wait for the next sign-in
+  // ("efb-signed-in" below) instead of sending requests it will refuse.
+  const session = readSession();
+  if (AUTH_ENABLED && (!session || isExpired(session))) return;
   const name = ownerName();
   const owner = ownerKey(name);
   if (!owner) return;
