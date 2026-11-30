@@ -10,6 +10,9 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "./App";
+import { AnnotationProvider, blockLayout, type Annotation } from "./annotations/annotations";
+import { blockText } from "./components/ChangeMarkers";
+import { resetAnnotationMemoryForTests } from "./utils/annotationStore";
 import { ContentBlocks } from "./components/ContentBlocks";
 import {
   getTopic,
@@ -34,16 +37,16 @@ describe("document library", () => {
       }),
     ).toBeTruthy();
     expect(screen.getByText("FM-S100")).toBeTruthy();
-    expect(screen.getByText("2026-07-01")).toBeTruthy();
-    expect(screen.getByText("2026-07-15")).toBeTruthy();
-    expect(screen.getByText("FM", { selector: "dd" })).toBeTruthy();
-    expect(screen.getByText("2", { selector: "dd" })).toBeTruthy();
+    expect(screen.getByText("1 Jul 2026")).toBeTruthy();
+    expect(screen.getByText("15 Jul 2026")).toBeTruthy();
+    expect(screen.getByText("FM", { selector: ".doc-cover" })).toBeTruthy();
+    expect(screen.getByText("2", { selector: "td" })).toBeTruthy();
     expect(screen.queryByText("FM-S200")).toBeNull();
   });
 
   it("opens the selected revision in the reader", async () => {
     renderApp();
-    fireEvent.click(screen.getByRole("link", { name: "Open reader" }));
+    fireEvent.click(screen.getByRole("link", { name: "Open Sample Flight Manual - SAMPLE-100" }));
 
     expect(
       await screen.findByRole("heading", {
@@ -51,8 +54,54 @@ describe("document library", () => {
       }),
     ).toBeTruthy();
     expect(screen.getByRole("link", { name: "Back to library" })).toBeTruthy();
-    expect(screen.getByText("Revision date 2026-07-01")).toBeTruthy();
-    expect(screen.getByText("Effective date 2026-07-15")).toBeTruthy();
+    expect(screen.getByText("1 Jul 2026")).toBeTruthy();
+    expect(screen.getByText("15 Jul 2026")).toBeTruthy();
+  });
+});
+
+describe("sign in and connection status", () => {
+  it("opens the sign-in page from the library and returns to the library on submit", () => {
+    renderApp();
+    fireEvent.click(screen.getByRole("link", { name: "Sign in" }));
+
+    expect(screen.getByRole("heading", { name: "Sign in to Pilot EFB" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Employee ID"), { target: { value: "SAMPLE1" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "sample" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(screen.getByRole("heading", { name: "Document library" })).toBeTruthy();
+  });
+
+  it("switches between light and dark mode from the top bar and remembers the choice", () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+    });
+    delete document.documentElement.dataset.theme;
+    renderApp();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dark mode" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(saved.get("pilot-efb-theme")).toBe("dark");
+
+    fireEvent.click(screen.getByRole("button", { name: "Light mode" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    delete document.documentElement.dataset.theme;
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the browser's connection state in the top bar", () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    renderApp();
+    expect(screen.getByText("Online")).toBeTruthy();
+
+    onLine.mockReturnValue(false);
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    expect(screen.getByText("Offline")).toBeTruthy();
+    onLine.mockRestore();
   });
 });
 
@@ -61,8 +110,8 @@ describe("reader", () => {
     renderApp("/reader/FM-S100/2");
 
     const navigation = screen.getByLabelText("Document navigation");
-    expect(within(navigation).getByText("05 Non-Normal Procedures")).toBeTruthy();
-    expect(within(navigation).getByText("05.10 Air Systems")).toBeTruthy();
+    expect(within(navigation).getByRole("button", { name: "05 Non-Normal Procedures" })).toBeTruthy();
+    expect(within(navigation).getByRole("button", { name: "05.10 Air Systems" })).toBeTruthy();
     expect(
       within(navigation).getByRole("button", {
         name: /05\.10\.16 Autothrottle Crew Awareness/,
@@ -174,6 +223,215 @@ describe("reader", () => {
     expect((checkboxes[0] as HTMLInputElement).checked).toBe(true);
   });
 
+  it("shows checklist progress and resets every check with one tap", () => {
+    renderApp("/reader/FM-S100/2");
+    const checkboxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    const total = checkboxes.length;
+
+    expect(screen.getByText(`0 of ${total}`)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reset checklist" })).toBeNull();
+
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+    expect(screen.getByText(`2 of ${total}`)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset checklist" }));
+    expect(checkboxes.every((checkbox) => !checkbox.checked)).toBe(true);
+    expect(screen.getByText(`0 of ${total}`)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reset checklist" })).toBeNull();
+  });
+
+  it("lists the topic's notes, cautions and checklist on this page and jumps to them", () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    renderApp("/reader/FM-S100/2");
+    const panel = screen.getByRole("complementary", { name: "On this page" });
+    const sourceBlocks = getTopic("FM-S100", 2, "fm100-t0340").topic.blocks;
+    const expectedLabels = sourceBlocks
+      .filter((block) => ["note", "caution", "warning", "table", "checklist"].includes(block.type))
+      .map((block) => block.type);
+    const entries = within(panel.querySelector(".page-nav") as HTMLElement).getAllByRole("button");
+
+    expect(entries.map((entry) => entry.className.match(/page-nav__item--(\w+)/)?.[1])).toEqual(
+      expectedLabels,
+    );
+
+    fireEvent.click(entries[entries.length - 1]);
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(scrollIntoView.mock.contexts[0]).toBe(
+      document.getElementById(sourceBlocks.filter((block) => block.type === "checklist")[0].id),
+    );
+  });
+
+  it("highlights, notes and bookmarks selected words, anchored to the block's permanent ID", async () => {
+    const { container } = renderApp("/reader/FM-S100/2");
+    const paragraph = container.querySelector(
+      '#fm100-p03214 [data-anchor-part="text"]',
+    ) as HTMLElement;
+    const annotations = () => screen.getByRole("region", { name: "Your annotations" });
+    const count = (label: string) =>
+      within(annotations()).getByText(label).nextElementSibling?.textContent;
+    // Finds the text node and offset for a character position in the paragraph.
+    const position = (offset: number): [Text, number] => {
+      const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+      let remaining = offset;
+      for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+        if (remaining <= node.length) return [node, remaining];
+        remaining -= node.length;
+      }
+      throw new Error("Offset outside the paragraph.");
+    };
+    const selectWords = (from: number, to: number) => {
+      const range = document.createRange();
+      range.setStart(...position(from));
+      range.setEnd(...position(to));
+      const selection = window.getSelection() as Selection;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      fireEvent.mouseUp(paragraph);
+    };
+
+    // "Values in this manual" are the paragraph's first words.
+    selectWords(0, 6);
+    fireEvent.click(screen.getByRole("button", { name: "Highlight" }));
+    await waitFor(() =>
+      expect(container.querySelector("mark.annotation-mark--highlight")?.textContent).toBe("Values"),
+    );
+    expect(count("Highlights")).toBe("1");
+
+    selectWords(10, 14);
+    fireEvent.click(screen.getByRole("button", { name: "Note" }));
+    fireEvent.change(screen.getByLabelText("Your note"), {
+      target: { value: "Check against the WOM." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    const noteCard = await screen.findByRole("complementary", { name: "Your note" });
+    expect(within(noteCard).getByText("this")).toBeTruthy();
+    expect(within(noteCard).getByText("Check against the WOM.")).toBeTruthy();
+    expect(count("Notes")).toBe("1");
+
+    selectWords(15, 21);
+    fireEvent.click(screen.getByRole("button", { name: "Bookmark" }));
+    await waitFor(() => expect(count("Bookmarks")).toBe("1"));
+    expect(container.querySelector("#fm100-p03214")?.className).toContain("content-block--bookmarked");
+
+    fireEvent.click(container.querySelector("mark.annotation-mark--highlight") as HTMLElement);
+    fireEvent.click(screen.getByRole("button", { name: "Remove highlight" }));
+    await waitFor(() => expect(container.querySelector("mark.annotation-mark--highlight")).toBeNull());
+    expect(count("Highlights")).toBe("0");
+  });
+
+  it("asks before keeping or deleting annotations whose words changed in a newer revision", () => {
+    const topic = getTopic("FM-S100", 2, "fm100-t0340").topic;
+    const first = topic.blocks[0];
+    if (first.type !== "para") throw new Error("Expected the first block to be a paragraph.");
+    const current = blockLayout(first).text;
+    const on = (
+      id: string,
+      kind: Annotation["kind"],
+      nodeId: string,
+      anchorText: string,
+      start: number,
+      end: number,
+      note = "",
+    ): Annotation => ({
+      id,
+      kind,
+      documentId: "FM-S100",
+      revision: 1,
+      topicId: topic.id,
+      topicNumber: topic.number,
+      nodeId,
+      start,
+      end,
+      quote: anchorText.slice(start, end),
+      anchorText,
+      note,
+      detached: false,
+      createdAt: "2026-07-01T00:00:00.000Z",
+      updatedAt: "2026-07-01T00:00:00.000Z",
+      deleted: false,
+    });
+    const initial = [
+      on("a1", "note", "fm100-p03214", "Old wording that was replaced.", 0, 11, "Check this."),
+      on("a2", "highlight", "fm100-p99999", "Rescinded text.", 0, 9),
+      on("a3", "bookmark", "fm100-p03214", current, 0, 6),
+    ];
+
+    render(
+      <MemoryRouter>
+        <AnnotationProvider initial={initial}>
+          <ContentBlocks
+            completedChecks={{}}
+            docId="FM-S100"
+            onResetChecks={() => undefined}
+            onToggleCheck={() => undefined}
+            revision={2}
+            topic={topic}
+          />
+        </AnnotationProvider>
+      </MemoryRouter>,
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Annotations affected by this revision" });
+    expect(within(dialog).getByText("Text changed")).toBeTruthy();
+    expect(within(dialog).getByText("Removed from this topic")).toBeTruthy();
+    expect(within(dialog).getByText("Old wording")).toBeTruthy();
+    expect(
+      within(dialog).getByText("2 of 3 annotations affected · 1 carried over unchanged", { exact: false }),
+    ).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep annotation" }));
+    expect(screen.queryByText("Old wording")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep as note" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("lays out each block's text exactly as the revision tools and server do", () => {
+    const fixtures: Parameters<typeof blockText>[0][] = [
+      ...getTopic("FM-S100", 2, "fm100-t0340").topic.blocks,
+      ...getTopic("FM-S100", 2, "fm100-t1086").topic.blocks,
+      { type: "list", id: "l", items: ["One", "Two", "Three"] },
+      { type: "table", id: "t", rows: [{ header: true, cells: ["A", "B"] }, { cells: ["1", "2"] }] },
+      {
+        type: "checklist",
+        id: "c",
+        checks: [
+          { id: "c1", challenge: "Lights", response: "On" },
+          { id: "c2", challenge: "Doors", response: "Closed" },
+        ],
+      },
+    ];
+    for (const block of fixtures) {
+      const layout = blockLayout(block);
+      expect(layout.text).toBe(blockText(block));
+      for (const part of layout.parts) {
+        expect(layout.text.slice(part.base, part.base + part.text.length)).toBe(part.text);
+      }
+    }
+  });
+
+  it("asks for a smaller selection when it spans two blocks", () => {
+    const { container } = renderApp("/reader/FM-S100/2");
+    const parts = container.querySelectorAll("[data-anchor-part]");
+    const range = document.createRange();
+    range.setStart(parts[0].firstChild?.firstChild as Text, 0);
+    range.setEnd(parts[1].firstChild?.firstChild as Text, 3);
+    const selection = window.getSelection() as Selection;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    fireEvent.mouseUp(parts[0]);
+
+    expect(
+      screen.getByText("Select text within one paragraph, list item, table cell or checklist line."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Highlight" })).toBeNull();
+    selection.removeAllRanges();
+  });
+
   it("scrolls to and highlights a requested checklist check", async () => {
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
@@ -197,7 +455,7 @@ describe("reader", () => {
     ).not.toContain("content-block--targeted");
   });
 
-  it("supports warning blocks without implying a severity colour", () => {
+  it("renders warning blocks with an accessible label", () => {
     const topic: TopicContent = {
       id: "warning-fixture",
       number: "test",
@@ -217,6 +475,7 @@ describe("reader", () => {
         <ContentBlocks
           completedChecks={{}}
           docId="FM-S100"
+          onResetChecks={() => undefined}
           onToggleCheck={() => undefined}
           revision={2}
           topic={topic}
@@ -256,6 +515,7 @@ describe("reader", () => {
         <ContentBlocks
           completedChecks={{}}
           docId="FM-S100"
+          onResetChecks={() => undefined}
           onToggleCheck={() => undefined}
           revision={2}
           topic={topic}
@@ -273,6 +533,7 @@ describe("reader", () => {
 
 afterEach(() => {
   cleanup();
+  resetAnnotationMemoryForTests();
   vi.restoreAllMocks();
   vi.useRealTimers();
   delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;

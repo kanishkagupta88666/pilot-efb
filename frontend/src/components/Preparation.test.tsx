@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiErrorState, EmptyState, LoadingState } from "./RequestStates";
+import { ApiErrorState, describeError, EmptyState, LoadingState } from "./RequestStates";
+import { RevisionAlert } from "./RevisionAlert";
 import { RevisionSelector } from "./RevisionSelector";
 import { getDocumentLibrary } from "../data/mockData";
 import { DATA_SOURCE } from "../config/dataSource";
@@ -36,11 +37,11 @@ describe("frontend integration preparation", () => {
       />,
     );
 
-    expect(screen.getByText("Current revision 2")).toBeTruthy();
+    expect(screen.getByText("Revision 2")).toBeTruthy();
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
-  it("offers only supplied revisions with current, upcoming, and superseded labels", () => {
+  it("offers only supplied revisions, by number", () => {
     const onChange = vi.fn();
     render(
       <RevisionSelector
@@ -55,11 +56,65 @@ describe("frontend integration preparation", () => {
     );
 
     const selector = screen.getByRole("combobox", { name: "Revision" });
-    expect(selector.textContent).toContain("1 · Superseded");
-    expect(selector.textContent).toContain("2 · Current");
-    expect(selector.textContent).toContain("3 · Upcoming");
+    expect(Array.from((selector as HTMLSelectElement).options).map((option) => option.text)).toEqual([
+      "1",
+      "2",
+      "3",
+    ]);
     fireEvent.change(selector, { target: { value: "3" } });
     expect(onChange).toHaveBeenCalledWith(3);
+  });
+
+  it.each([
+    ["no alert on the current revision", 2, ["superseded", "current"], null],
+    ["a superseded revision", 1, ["superseded", "current"], "Open Revision 2"],
+    ["a revision not yet in force", 3, ["current", "upcoming"], "Open Revision 2"],
+    ["an upcoming revision while reading the current one", 2, ["current", "upcoming"], "View Revision 3"],
+  ] as const)("shows the publish alert for %s", (_label, reading, statuses, action) => {
+    const first = statuses[0] === "superseded" ? 1 : 2;
+    const revisions = statuses.map((status, index) => withStatus(status, first + index));
+    render(
+      <MemoryRouter>
+        <RevisionAlert docId="FM-S100" revision={reading} revisions={revisions} />
+      </MemoryRouter>,
+    );
+
+    if (action === null) {
+      expect(screen.queryByRole("status")).toBeNull();
+    } else {
+      expect(screen.getByRole("link", { name: action }).getAttribute("href")).toBe(
+        `/reader/FM-S100/${action.slice(-1)}`,
+      );
+    }
+  });
+
+  it("lets the pilot acknowledge a new revision without blocking reading, and remembers it", () => {
+    // A stand-in for the iPad's storage, as in the other tests.
+    const data = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => data.set(key, value),
+      removeItem: (key: string) => data.delete(key),
+    });
+    const revisions = [withStatus("current", 2), withStatus("upcoming", 3)];
+    const alert = () => (
+      <MemoryRouter>
+        <RevisionAlert docId="FM-S100" revision={2} revisions={revisions} />
+      </MemoryRouter>
+    );
+    const { unmount } = render(alert());
+
+    fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
+    expect(screen.getByText(/Acknowledged on/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "View Revision 3" })).toBeTruthy();
+    const saved = JSON.parse(localStorage.getItem("pilot-efb.acknowledgments") ?? "[]");
+    expect(saved).toMatchObject([{ docId: "FM-S100", revision: 3 }]);
+
+    unmount();
+    render(alert());
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
+    expect(screen.getByText(/Acknowledged on/)).toBeTruthy();
+    vi.unstubAllGlobals();
   });
 
   it("renders accessible loading, empty, and error states with retry", () => {
@@ -83,10 +138,35 @@ describe("frontend integration preparation", () => {
       />,
     );
     expect(screen.getByRole("alert").textContent).toContain(
-      "Unable to reach the API.",
+      "The EFB server is not responding.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["offline", { kind: "network", code: "NETWORK_ERROR", message: "x" }, true, "You're offline.", undefined],
+    ["the server down", { kind: "network", code: "NETWORK_ERROR", message: "x" }, false, "The EFB server is not responding.", undefined],
+    ["the dev proxy with no server", { kind: "non-json", code: "NON_JSON_RESPONSE", message: "x", status: 500 }, false, "The EFB server is not responding.", undefined],
+    ["a gateway timeout", { kind: "http", code: "GATEWAY", message: "x", status: 504 }, false, "The EFB server is not responding.", undefined],
+    ["a server error with a reason", { kind: "http", code: "INTERNAL_ERROR", message: "Temporary failure.", status: 500 }, false, "The EFB server had a problem.", "Temporary failure."],
+    ["a missing topic", { kind: "http", code: "NODE_NOT_FOUND", message: "The topic was not found.", status: 404 }, false, undefined, "The topic was not found."],
+  ] as const)("describes %s in plain words", (_label, error, offline, title, detail) => {
+    const described = describeError(error, offline);
+    expect(described.title).toBe(title);
+    if (detail) expect(described.detail).toBe(detail);
+  });
+
+  it("retries by itself when the iPad comes back online", () => {
+    const retry = vi.fn();
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    render(
+      <ApiErrorState error={{ kind: "network", code: "NETWORK_ERROR", message: "x" }} onRetry={retry} />,
+    );
+    expect(screen.getByRole("alert").textContent).toContain("You're offline.");
+    window.dispatchEvent(new Event("online"));
+    expect(retry).toHaveBeenCalledOnce();
+    vi.restoreAllMocks();
   });
 
   it("shows the explicit frontend not-found route", () => {

@@ -1,13 +1,33 @@
+import { savedResponse, saveReadingResponse } from "../auth/savedReading";
+import { LIBRARY_PATH, saveLibrary, savedApiResponse } from "../offline/offlineStore";
+import { withStatusesFor } from "../offline/revisionStatus";
+import { authHeaders, notifyUnauthorized } from "../auth/runtime";
 import { API_BASE_URL } from "../config/dataSource";
+import { identityHeaders } from "../utils/deviceIdentity";
 import type {
   Chapter,
   ContentBlock,
   DocumentLibraryResponse,
   DocumentMetadata,
   DocumentRevision,
+  Annotation,
+  AnnotationStatus,
+  AuditEventInput,
+  AuditPage,
+  AuditReceipt,
+  AuditVerification,
   DocumentSummary,
+  DraftResponse,
+  EditableBlockType,
+  NodeChangesResponse,
+  PdfOutlineResponse,
+  PublishResponse,
+  SearchFilters,
+  SearchIndexResponse,
+  SearchResponse,
   ResolveNodeResponse,
   ResolvedNodeType,
+  RevisionChangesResponse,
   RevisionNavigationResponse,
   RevisionStatus,
   TopicContentResponse,
@@ -297,16 +317,75 @@ function isContractError(
   );
 }
 
+const SERVER_DOWN = new Set([502, 503, 504]);
+
+/**
+ * The device's own copy of a GET answer: a saved manual (offline/) first,
+ * then a page read earlier (auth/savedReading.ts).
+ */
+async function deviceCopy(path: string, url: string): Promise<Response | undefined> {
+  const saved = await savedApiResponse(path);
+  if (saved !== undefined) {
+    return new Response(JSON.stringify(saved), { status: 200, headers: { "Content-Type": "application/json" } });
+  }
+  return savedResponse(url);
+}
+
 async function request<T>(
   path: string,
   guard: ShapeGuard<T>,
   signal?: AbortSignal,
+  write?: { method: "POST" | "PATCH" | "DELETE"; body?: unknown },
 ): Promise<ApiResult<T>> {
   let response: Response;
+  let fromDevice = false;
   try {
     const options: RequestInit = { headers: { Accept: "application/json" } };
+    if (write) {
+      options.method = write.method;
+      // Changes say who made them, for the audit log.
+      options.headers = { Accept: "application/json", ...identityHeaders() };
+      if (write.body !== undefined) {
+        options.headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(write.body);
+      }
+    }
+    options.headers = { ...options.headers, ...authHeaders() };
     if (signal) options.signal = signal;
-    response = await fetch(`${API_BASE_URL}${path}`, options);
+    const url = `${API_BASE_URL}${path}`;
+    try {
+      response = await fetch(url, options);
+    } catch (error) {
+      const saved = !write && !signal?.aborted ? await deviceCopy(path, url) : undefined;
+      if (!saved) throw error;
+      response = saved;
+      fromDevice = true;
+    }
+    if (!write && response.status === 401) {
+      notifyUnauthorized();
+      const saved = await deviceCopy(path, url);
+      if (saved) {
+        response = saved;
+        fromDevice = true;
+      }
+    }
+    if (!write && !fromDevice && SERVER_DOWN.has(response.status)) {
+      // The server is down but the manual is on the iPad: read the saved copy.
+      const saved = await deviceCopy(path, url);
+      if (saved) {
+        response = saved;
+        fromDevice = true;
+      }
+    }
+
+    if (response.status === 401) notifyUnauthorized();
+    if (write && response.status === 204) {
+      // Nothing to read: a successful delete.
+      return guard(undefined) ? { ok: true, data: undefined as T } : {
+        ok: false,
+        error: { kind: "invalid-response", code: "INVALID_RESPONSE", message: "Unexpected empty response.", status: 204 },
+      };
+    }
   } catch {
     if (signal?.aborted) {
       return {
@@ -392,6 +471,19 @@ async function request<T>(
     };
   }
 
+  if (!write && path === LIBRARY_PATH) {
+    if (fromDevice) {
+      // Saved library: work out current and upcoming from the saved dates.
+      return { ok: true, data: withStatusesFor(payload as DocumentLibraryResponse) as T };
+    }
+    // Keep the newest library, so it opens offline.
+    try {
+      await saveLibrary(payload as DocumentLibraryResponse);
+    } catch {
+      // Reading still works online when device storage is full.
+    }
+  }
+  if (!write && !fromDevice) await saveReadingResponse(`${API_BASE_URL}${path}`, new Response(JSON.stringify(payload), { headers: { "Content-Type": "application/json" } }));
   return { ok: true, data: payload };
 }
 
@@ -441,5 +533,323 @@ export function resolveNodeFromApi(
     `/api/documents/${encodeURIComponent(docId)}/resolve-node/?${query.toString()}`,
     isResolveNodeResponse,
     signal,
+  );
+}
+
+function isNodeChangesResponse(value: unknown): value is NodeChangesResponse {
+  return (
+    isRecord(value) &&
+    isString(value.docId) &&
+    isInteger(value.fromRevision) &&
+    isInteger(value.toRevision) &&
+    isString(value.topicId) &&
+    Array.isArray(value.status) &&
+    Array.isArray(value.blocks) &&
+    value.blocks.every(
+      (entry: unknown) =>
+        isRecord(entry) &&
+        isString(entry.id) &&
+        isString(entry.status) &&
+        (entry.previous === null || isContentBlock(entry.previous)) &&
+        (entry.current === null || isContentBlock(entry.current)),
+    ) &&
+    Array.isArray(value.removedTopicsAfter)
+  );
+}
+
+function isRevisionChangesResponse(
+  value: unknown,
+): value is RevisionChangesResponse {
+  return (
+    isRecord(value) &&
+    isString(value.docId) &&
+    isInteger(value.fromRevision) &&
+    isInteger(value.toRevision) &&
+    isRecord(value.summary) &&
+    isRecord(value.topics) &&
+    ["modified", "added", "removed", "moved"].every(
+      (status) =>
+        isRecord(value.topics) &&
+        Array.isArray(value.topics[status]) &&
+        (value.topics[status] as unknown[]).every(isTopicOutline),
+    )
+  );
+}
+
+function comparisonQuery(from?: number, to?: number): string {
+  const query = new URLSearchParams();
+  if (from !== undefined) query.set("from", String(from));
+  if (to !== undefined) query.set("to", String(to));
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}
+
+export function getRevisionChangesFromApi(
+  docId: string,
+  from?: number,
+  to?: number,
+  signal?: AbortSignal,
+): Promise<ApiResult<RevisionChangesResponse>> {
+  return request(
+    `/api/documents/${encodeURIComponent(docId)}/changes/${comparisonQuery(from, to)}`,
+    isRevisionChangesResponse,
+    signal,
+  );
+}
+
+export function getNodeChangesFromApi(
+  docId: string,
+  nodeId: string,
+  from?: number,
+  to?: number,
+  signal?: AbortSignal,
+): Promise<ApiResult<NodeChangesResponse>> {
+  return request(
+    `/api/documents/${encodeURIComponent(docId)}/changes/nodes/${encodeURIComponent(nodeId)}/${comparisonQuery(from, to)}`,
+    isNodeChangesResponse,
+    signal,
+  );
+}
+
+function isPdfOutlineResponse(value: unknown): value is PdfOutlineResponse {
+  return (
+    isRecord(value) &&
+    isString(value.documentId) &&
+    isInteger(value.revision) &&
+    isInteger(value.pageCount) &&
+    isRecord(value.nodes) &&
+    Object.values(value.nodes).every(
+      (entry) =>
+        isRecord(entry) &&
+        isInteger(entry.page) &&
+        isInteger(entry.endPage) &&
+        isString(entry.heading),
+    ) &&
+    Array.isArray(value.unmatched)
+  );
+}
+
+export function pdfFileUrl(docId: string, revision: number): string {
+  return `${API_BASE_URL}/api/documents/${encodeURIComponent(docId)}/revisions/${revision}/pdf/`;
+}
+
+export function getPdfOutlineFromApi(
+  docId: string,
+  revision: number,
+  signal?: AbortSignal,
+): Promise<ApiResult<PdfOutlineResponse>> {
+  return request(
+    `/api/documents/${encodeURIComponent(docId)}/revisions/${revision}/pdf/outline/`,
+    isPdfOutlineResponse,
+    signal,
+  );
+}
+
+function isSearchResponse(value: unknown): value is SearchResponse {
+  return (
+    isRecord(value) &&
+    isString(value.query) &&
+    isInteger(value.total) &&
+    Array.isArray(value.results) &&
+    value.results.every(
+      (result: unknown) =>
+        isRecord(result) &&
+        isString(result.docId) &&
+        isInteger(result.revision) &&
+        isString(result.topicId) &&
+        isString(result.nodeId) &&
+        isString(result.number) &&
+        isString(result.title) &&
+        isString(result.snippet),
+    ) &&
+    Array.isArray(value.documents)
+  );
+}
+
+function isSearchIndexResponse(value: unknown): value is SearchIndexResponse {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.documents) &&
+    value.documents.every(
+      (document: unknown) =>
+        isRecord(document) &&
+        isString(document.docId) &&
+        isInteger(document.revision) &&
+        Array.isArray(document.topics),
+    )
+  );
+}
+
+export function searchFromApi(
+  query: string,
+  filters: SearchFilters,
+  signal?: AbortSignal,
+): Promise<ApiResult<SearchResponse>> {
+  const params = new URLSearchParams({ q: query });
+  for (const docType of filters.docTypes ?? []) params.append("docType", docType);
+  for (const category of filters.categories ?? []) params.append("category", category);
+  for (const contentType of filters.contentTypes ?? []) params.append("contentType", contentType);
+  if (filters.fleet) params.set("fleet", filters.fleet);
+  return request(`/api/search/?${params.toString()}`, isSearchResponse, signal);
+}
+
+export function getSearchIndexFromApi(
+  signal?: AbortSignal,
+): Promise<ApiResult<SearchIndexResponse>> {
+  return request("/api/search/index/", isSearchIndexResponse, signal);
+}
+
+function isDraftResponse(value: unknown): value is DraftResponse {
+  return (
+    isRecord(value) &&
+    isString(value.docId) &&
+    isInteger(value.baseRevision) &&
+    isInteger(value.nextRevision) &&
+    Array.isArray(value.chapters) &&
+    value.chapters.every(isChapter) &&
+    isRecord(value.summary) &&
+    isDate(value.earliestEffectiveDate)
+  );
+}
+
+function isPublishResponse(value: unknown): value is PublishResponse {
+  return isRecord(value) && isString(value.docId) && isInteger(value.revision);
+}
+
+const draftPath = (docId: string) => `/api/documents/${encodeURIComponent(docId)}/draft/`;
+const draftTopicPath = (docId: string, topicId: string) =>
+  `${draftPath(docId)}topics/${encodeURIComponent(topicId)}/`;
+
+export function getDraftFromApi(docId: string, signal?: AbortSignal) {
+  return request(draftPath(docId), isDraftResponse, signal);
+}
+
+export function startDraftFromApi(docId: string) {
+  return request(draftPath(docId), isDraftResponse, undefined, { method: "POST" });
+}
+
+export function discardDraftFromApi(docId: string) {
+  return request(draftPath(docId), (value): value is undefined => value === undefined, undefined, {
+    method: "DELETE",
+  });
+}
+
+export function getDraftTopicFromApi(docId: string, topicId: string, signal?: AbortSignal) {
+  return request(draftTopicPath(docId, topicId), isNodeChangesResponse, signal);
+}
+
+export function renameDraftTopicFromApi(docId: string, topicId: string, title: string) {
+  return request(draftTopicPath(docId, topicId), isNodeChangesResponse, undefined, {
+    method: "PATCH",
+    body: { title },
+  });
+}
+
+export function deleteDraftTopicFromApi(docId: string, topicId: string) {
+  return request(draftTopicPath(docId, topicId), isDraftResponse, undefined, { method: "DELETE" });
+}
+
+export function addDraftTopicFromApi(docId: string, afterTopicId: string, title: string, text: string) {
+  return request(
+    `${draftPath(docId)}topics/`,
+    (value): value is DraftResponse & { topicId: string } =>
+      isDraftResponse(value) && isString((value as { topicId?: unknown }).topicId),
+    undefined,
+    { method: "POST", body: { afterTopicId, title, text } },
+  );
+}
+
+export function addDraftBlockFromApi(
+  docId: string,
+  topicId: string,
+  afterId: string | null,
+  type: EditableBlockType,
+  text: string,
+) {
+  return request(`${draftTopicPath(docId, topicId)}blocks/`, isNodeChangesResponse, undefined, {
+    method: "POST",
+    body: { afterId, type, text },
+  });
+}
+
+export function updateDraftBlockFromApi(
+  docId: string,
+  topicId: string,
+  blockId: string,
+  text: string,
+  type: EditableBlockType,
+) {
+  return request(
+    `${draftTopicPath(docId, topicId)}blocks/${encodeURIComponent(blockId)}/`,
+    isNodeChangesResponse,
+    undefined,
+    { method: "PATCH", body: { text, type } },
+  );
+}
+
+export function deleteDraftBlockFromApi(docId: string, topicId: string, blockId: string) {
+  return request(
+    `${draftTopicPath(docId, topicId)}blocks/${encodeURIComponent(blockId)}/`,
+    isNodeChangesResponse,
+    undefined,
+    { method: "DELETE" },
+  );
+}
+
+export function publishDraftFromApi(docId: string, changeSummary: string, effectiveDate: string) {
+  return request(`${draftPath(docId)}publish/`, isPublishResponse, undefined, {
+    method: "POST",
+    body: { changeSummary, effectiveDate },
+  });
+}
+
+export function postAuditEventsFromApi(events: AuditEventInput[]) {
+  return request(
+    "/api/audit/events/",
+    (value): value is AuditReceipt =>
+      isRecord(value) && Array.isArray(value.accepted) && Array.isArray(value.duplicates) && Array.isArray(value.rejected),
+    undefined,
+    { method: "POST", body: { events } },
+  );
+}
+
+export function getAuditEventsFromApi(filters: Record<string, string>, signal?: AbortSignal) {
+  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+  return request(
+    `/api/audit/events/?${query.toString()}`,
+    (value): value is AuditPage => isRecord(value) && Array.isArray(value.events) && isRecord(value.actions),
+    signal,
+  );
+}
+
+export function verifyAuditFromApi(signal?: AbortSignal) {
+  return request(
+    "/api/audit/verify/",
+    (value): value is AuditVerification => isRecord(value) && typeof value.intact === "boolean",
+    signal,
+  );
+}
+
+export function syncAnnotationsFromApi(owner: string, changes: Annotation[]) {
+  return request(
+    "/api/annotations/sync/",
+    (value): value is { annotations: Annotation[]; rejected: { id: string; reason: string }[] } =>
+      isRecord(value) && Array.isArray(value.annotations) && Array.isArray(value.rejected),
+    undefined,
+    { method: "POST", body: { owner, changes } },
+  );
+}
+
+export function getAnnotationStatusFromApi(
+  docId: string,
+  revision: number,
+  annotations: Pick<Annotation, "id" | "nodeId" | "topicId" | "topicNumber" | "anchorText">[],
+  signal?: AbortSignal,
+) {
+  return request(
+    `/api/documents/${encodeURIComponent(docId)}/revisions/${revision}/annotation-status/`,
+    (value): value is { statuses: AnnotationStatus[] } => isRecord(value) && Array.isArray(value.statuses),
+    signal,
+    { method: "POST", body: { annotations } },
   );
 }
