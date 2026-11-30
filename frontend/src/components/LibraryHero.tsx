@@ -2,6 +2,8 @@ import { revisionName } from "./RevisionSelector";
 import type { DocumentSummary } from "../types/api";
 import { formatDate } from "../utils/formatDate";
 import { BookIcon, CalendarIcon, CheckIcon } from "./Icons";
+import { AUTH_ENABLED } from "../auth/runtime";
+import { useSignedInUser, welcomeMessage } from "../auth/profile";
 
 function greeting(hour: number): string {
   if (hour < 12) return "Good morning";
@@ -28,10 +30,12 @@ function AircraftBlueprint() {
 
 /** The banner at the top of the library. */
 export function LibraryHero() {
+  const user = useSignedInUser();
   return (
     <header className="library-hero">
       <div className="library-hero__text">
         <p className="library-hero__greeting">{greeting(new Date().getHours())}</p>
+        {AUTH_ENABLED && user && <p className="library-hero__welcome">{welcomeMessage(user)}</p>}
         <h1>Document library</h1>
         <p className="library-hero__intro">Choose a manual revision to read.</p>
       </div>

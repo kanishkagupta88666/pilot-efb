@@ -29,6 +29,7 @@
 .auth-profile-details dt { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .auth-profile-details dd { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
 .auth-role { text-transform: capitalize; }
+.auth-dialog .account-name { margin-bottom: 0; font-weight: 700; }
 .auth-preview .auth-reader-link:has(.auth-continue) { margin: 20px 0 10px; }
 .auth-preview .auth-reader-link a.auth-continue { display: flex; justify-content: center; align-items: center; width: 100%; color: var(--on-button); text-decoration: none; }
 .auth-preview .auth-signout { width: 100%; margin-bottom: 24px; color: var(--muted); }
