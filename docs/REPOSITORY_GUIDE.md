@@ -193,8 +193,8 @@ This file reaches outside `frontend/` with a relative import of `../../../contra
 
 | File | Kind | What it does |
 |---|---|---|
-| `docs/external/pilot-dms-integration-guide-v2.md` | Documentation | Team 1's "Pilot DMS → Pilot EFB: integration guide", version 2, October 2026: routes, release package, XML structure, change record, events, deep links, payload shapes and errors. Rebuilt from a text extraction; the wording is unchanged and must not be edited |
-| `docs/external/pilot-dms-guide-v2-clarifications.md` | Documentation | Corrections and agreements Team 1 confirmed after the guide, including the `fm100-p00673` topic correction, manifest `state` being the export-time state, and FOM Rev 13 having no PDF rendition |
+| `docs/external/pilot-dms-integration-guide-v2.md` | Documentation | Team 1's "Pilot DMS → Pilot EFB: integration guide", version 2, October 2026: routes, release package, XML structure, change record, events, deep links, payload shapes and errors. Rebuilt from a text extraction; the wording is unchanged and must not be edited. A superseded banner sits above the repository note: Team A's integration specification v1.0, 24 November 2026, replaces it |
+| `docs/external/pilot-dms-guide-v2-clarifications.md` | Documentation | Corrections and agreements Team 1 confirmed after the guide, including the `fm100-p00673` topic correction, manifest `state` being the export-time state, and FOM Rev 13 having no PDF rendition. Superseded by the v1.0 specification |
 
 ## `sample-data/`
 

@@ -1,3 +1,5 @@
+> **Superseded.** Team A's *Integration specification: Admin Portal to Pilot App*, version 1.0, 24 November 2026, replaces this document. Keep this copy for history only. Build against the v1.0 specification.
+
 <!--
 Repository note (not part of the guide).
 

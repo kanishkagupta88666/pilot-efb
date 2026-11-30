@@ -1,3 +1,5 @@
+> **Superseded.** Team A's *Integration specification: Admin Portal to Pilot App*, version 1.0, 24 November 2026, replaces this document. Keep this copy for history only. Build against the v1.0 specification.
+
 # Pilot DMS guide v2: clarifications and agreements
 
 This file records what Team 1 (Pilot DMS) confirmed after sending
