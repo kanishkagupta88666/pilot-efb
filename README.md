@@ -168,14 +168,19 @@ python3 -m venv backend/.venv
 source backend/.venv/bin/activate        # Windows: backend\.venv\Scripts\activate
 python -m pip install -r backend/requirements.txt
 python backend/manage.py migrate
-python backend/manage.py ingest_xml sample-data/xml/FM-S100_Rev2.xml
-python backend/manage.py runserver 127.0.0.1:8000
+for f in sample-data/xml/*.xml; do python backend/manage.py ingest_xml "$f"; done
+for f in sample-data/pdf-only/*.pdf; do python backend/manage.py ingest_pdf "$f"; done
+(cd backend && EFB_DEMO_PASSWORD='choose-a-local-demo-password' python generate_demo_accounts.py)
+EFB_ANNOTATION_SYNC_ENABLED=1 python backend/manage.py runserver 127.0.0.1:8000
 ```
 
 - `migrate` creates `backend/db.sqlite3`, which is ignored by Git.
+- `generate_demo_accounts.py` writes `backend/auth_data/demo_accounts.json` (ignored by Git) with the synthetic accounts P-100 (fleet 1 pilot), P-200 (fleet 2 pilot), M-001 (management) and A-001 (administrator), all with that password.
+- Reading needs a signed-in account. Who sees which manual and revision is decided on the server; see [docs/ACCESS_CONTROL.md](docs/ACCESS_CONTROL.md). `EFB_READING_REQUIRES_SIGN_IN=0` reopens reading to anonymous callers for offline demos only.
 - To use PostgreSQL instead, export `POSTGRES_DB` (with `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT`) or `DATABASE_URL` before these commands. Without them the backend uses SQLite. Setup steps are in [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md).
-- `ingest_xml` loads one manual revision. The library is empty until you run it. Add `--replace` to re-ingest a revision that is already stored.
-- Run the backend tests with `python backend/manage.py test documents`.
+- `ingest_xml` loads one manual revision. Add `--replace` to re-ingest a revision that is already stored.
+- The admin portal (Team A) importer is off unless `UDL_INTEGRATION_ENABLED=1`; see [docs/team-a-integration.md](docs/team-a-integration.md). Never commit its token.
+- Run the backend tests with `python backend/manage.py test`.
 
 ### Frontend
 
@@ -183,13 +188,14 @@ Run these from the **`frontend/` directory**, in a second terminal.
 
 ```sh
 npm install
-npm run dev        # development server; open the URL it prints
-npm test           # run the test suite once
+VITE_AUTH_MODE=api VITE_DATA_SOURCE=api npm run dev   # open the URL it prints, sign in as P-100
+npm test           # unit tests
 npx tsc -b         # type check only
 npm run build      # type check, then production build into frontend/dist/
+npm run test:e2e   # browser tests; start their own servers on ports 8100, 5200 and 5201
 ```
 
-The frontend runs without the backend, because it currently reads mock data.
+Without `VITE_DATA_SOURCE=api` the frontend reads mock data and runs without the backend.
 
 ### How the `/api` proxy works
 
