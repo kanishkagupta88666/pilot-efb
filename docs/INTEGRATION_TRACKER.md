@@ -11,6 +11,7 @@ Base: `origin/main` b9fb976. Coordinator: one session; merges done only here. Sy
 | 3 | `origin/docs/dms-integration-guide-v2` 8aad99c | Merge commit 758dada. Clean. Marked superseded by Team A's v1.0 specification of 24 November 2026 in 6fa492f |
 | 4 | `origin/feature/xml-reader-step-6c` bff8940 | Nothing ported. Its open-current-revision behaviour and test already exist in Sakshi's redesign (f277cad). The branch was not merged, so the redesign is untouched |
 | 5 | `feature/team-a-integration` bf7b133 | Merge commit feeb6ed. Team A adapter, built in a separate session. Conflict in `backend/config/settings.py`; kept both blocks |
+| 6 | `feature/team-a-acceptance-completion` fceb067, then bdcacfe | Merge commits a931f8d and 2a460a1. Forms backend, marking-only updates, sync lock, live runbook. Clean |
 
 `CLAUDE.md` and `.github/copilot-instructions.md` stay removed (PR #18). No history was rewritten and no branch was deleted.
 
