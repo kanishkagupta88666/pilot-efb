@@ -27,6 +27,11 @@ def current_date() -> date:
     and 6), whatever the server's own time zone. This is the only clock used
     for revision status, so tests override it here.
     """
+    fixed = getattr(settings, "EFB_FIXED_TODAY", None)
+    if fixed:
+        # Browser-test settings only (config/settings_e2e.py), so their
+        # expectations do not change when a sample revision takes effect.
+        return date.fromisoformat(fixed)
     zone = getattr(settings, "EFB_REVISION_TIME_ZONE", "America/Chicago")
     return timezone.localdate(timezone=ZoneInfo(zone))
 

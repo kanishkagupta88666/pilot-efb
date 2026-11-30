@@ -196,6 +196,33 @@ class ReadAccessTests(ApiAssertionsMixin, APITestCase):
             "DOCUMENT_NOT_FOUND",
         )
 
+    def test_deep_links_resolve_by_date_like_team_a(self, _today):
+        # FM-S100 Rev 2 is in force on 2026-07-15 (deep_link_samples.json).
+        on_july = self.assert_json(
+            self.get("/api/documents/FM-S100/resolve-node/", "A-001", nodeId=TOPIC, on="2026-07-15")
+        )
+        self.assertEqual((on_july["selectedRevision"], on_july["topic"]["number"]), (2, "01.10.1"))
+        on_december = self.assert_json(
+            self.get("/api/documents/FM-S100/resolve-node/", "P-100", nodeId=TOPIC, on="2026-12-01")
+        )
+        self.assertEqual(on_december["selectedRevision"], 3)
+        # A date whose revision the pilot may not open (Rev 1) is not found.
+        self.assert_not_found(
+            self.get("/api/documents/FM-S100/resolve-node/", "P-100", nodeId=TOPIC, on="2026-05-01"),
+            "REVISION_NOT_FOUND",
+        )
+        early = self.get("/api/documents/FM-S100/resolve-node/", "A-001", nodeId=TOPIC, on="2026-01-01")
+        self.assert_not_found(early, "NO_CURRENT_REVISION")
+        self.assertEqual(early.json()["error"]["message"], "No released revision of FM-S100 is in force on 2026-01-01.")
+        for params in ({"on": "15-07-2026"}, {"on": "2026-07-15", "revision": "2"}):
+            with self.subTest(params=params):
+                response = self.get("/api/documents/FM-S100/resolve-node/", "A-001", nodeId=TOPIC, **params)
+                self.assertEqual(response.status_code, 400)
+        self.assert_not_found(
+            self.get("/api/documents/FM-S100/resolve-node/", "P-200", nodeId=TOPIC, on="2026-07-15"),
+            "DOCUMENT_NOT_FOUND",
+        )
+
     def test_a_missing_node_names_only_revisions_the_reader_may_open(self, _today):
         # fm100-t1193 is new in Rev 2, so Rev 1 lacks it; ask Rev 3's view of a Rev 1-only ID instead.
         rev1_only = self.rev1_only_topic()
@@ -292,9 +319,34 @@ class DeployedDefaultsTests(APITestCase):
 
         import config.settings as deployed
 
-        names = ("EFB_READING_REQUIRES_SIGN_IN", "EFB_HISTORY_ROLES", "EFB_OVERLAP_POLICY")
+        names = ("EFB_HISTORY_ROLES", "EFB_OVERLAP_POLICY")
         if any(name in os.environ for name in names):
             self.skipTest("An access setting is overridden in this environment.")
         self.assertTrue(deployed.EFB_READING_REQUIRES_SIGN_IN)
         self.assertEqual(deployed.EFB_HISTORY_ROLES, ("admin",))
         self.assertEqual(deployed.EFB_OVERLAP_POLICY, "show-upcoming")
+
+
+class ConfigurationSafetyTests(APITestCase):
+    def test_no_environment_variable_can_open_reading_in_the_normal_settings(self):
+        import importlib
+        import os
+        from unittest import mock as _mock
+
+        import config.settings as deployed
+
+        with _mock.patch.dict(os.environ, {"EFB_READING_REQUIRES_SIGN_IN": "0"}):
+            reloaded = importlib.reload(deployed)
+        try:
+            self.assertTrue(reloaded.EFB_READING_REQUIRES_SIGN_IN)
+            self.assertFalse(hasattr(reloaded, "EFB_FIXED_TODAY"))
+        finally:
+            importlib.reload(deployed)
+
+    def test_the_browser_test_settings_fix_the_day(self):
+        from django.test import override_settings
+
+        from documents import revision_status
+
+        with override_settings(EFB_FIXED_TODAY="2026-11-29"):
+            self.assertEqual(revision_status.current_date(), date(2026, 11, 29))

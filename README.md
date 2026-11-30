@@ -177,7 +177,7 @@ EFB_ANNOTATION_SYNC_ENABLED=1 EFB_DEVICE_AUDIT_ENABLED=1 python backend/manage.p
 - `migrate` creates `backend/db.sqlite3`, which is ignored by Git.
 - The pilot app's backend listens on port 8001, because Team A's admin portal uses 8000 in local development. The frontend reaches it through `API_PROXY_TARGET`.
 - `generate_demo_accounts.py` writes `backend/auth_data/demo_accounts.json` (ignored by Git) with the synthetic accounts P-100 (fleet 1 pilot), P-200 (fleet 2 pilot), M-001 (management) and A-001 (administrator), all with that password.
-- Reading needs a signed-in account. Who sees which manual and revision is decided on the server; see [docs/ACCESS_CONTROL.md](docs/ACCESS_CONTROL.md). `EFB_READING_REQUIRES_SIGN_IN=0` reopens reading to anonymous callers for offline demos only.
+- Reading needs a signed-in account. Who sees which manual and revision is decided on the server; see [docs/ACCESS_CONTROL.md](docs/ACCESS_CONTROL.md).
 - To use PostgreSQL instead, export `POSTGRES_DB` (with `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT`) or `DATABASE_URL` before these commands. Without them the backend uses SQLite. Setup steps are in [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md).
 - `ingest_xml` loads one manual revision. Add `--replace` to re-ingest a revision that is already stored.
 - The admin portal (Team A) importer is off unless `UDL_INTEGRATION_ENABLED=1`; see [docs/team-a-integration.md](docs/team-a-integration.md). Never commit its token.

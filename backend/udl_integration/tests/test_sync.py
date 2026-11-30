@@ -360,3 +360,109 @@ class EndpointTests(TempStoreMixin, APITestCase):
         self.assertEqual([e["type"] for e in events], ["in_force", "scheduled"])
         after = self.client.get(f"/api/integration/events/?after={events[1]['localId']}").json()["events"]
         self.assertEqual([e["type"] for e in after], ["in_force"])
+
+
+class AcknowledgmentNotReleasedTests(TempStoreMixin, TestCase):
+    def test_a_revision_not_released_to_this_app_is_not_retried_every_cycle(self):
+        data = xml_package(1, "2026-07-15")
+        path = self.store / "wrong-id.package.zip"
+        path.write_bytes(data)
+        call_command("udl_import", "--revision-id", "77", str(path), stdout=open("/dev/null", "w"))
+        portal = FakePortal()  # 77 is not in its packages list
+        sync.run_cycle(portal)
+        self.assertEqual(portal.count("ack"), 1)
+        self.assertTrue(ReleasedPackage.objects.get().last_ack_error.startswith(sync.NOT_RELEASED))
+        sync.run_cycle(portal)
+        self.assertEqual(portal.count("ack"), 1)
+        # Once the portal lists it, delivery acknowledges it.
+        portal.package_list.append(listing(77, 1))
+        sync.run_cycle(portal)
+        self.assertIsNotNone(ReleasedPackage.objects.get().acknowledged_at)
+
+
+class PackageVisibilityMatrixTests(TempStoreMixin, APITestCase):
+    """Uninstalled packages: who sees them, by the portal's applicability."""
+
+    ACCOUNTS = {
+        "P-100": {"id": "P-100", "role": "pilot", "fleet": "fleet_1"},
+        "P-200": {"id": "P-200", "role": "pilot", "fleet": "fleet_2"},
+        "M-001": {"id": "M-001", "role": "management", "fleet": None},
+        "A-001": {"id": "A-001", "role": "admin", "fleet": None},
+    }
+
+    def offer(self, applicability):
+        portal = FakePortal()
+        if applicability is not None:
+            portal.document_list = [{"docId": DOC, "applicability": applicability}]
+        portal.offer(41, 1, xml_package(1, "2026-07-15"), download="user")
+        portal.event_pages = [([event(41, "published")], "n")]
+        sync.run_cycle(portal)
+        self.assertEqual(DocumentVersion.objects.count(), 0)  # a user package waits
+
+    def seen(self, user):
+        from documents.auth_tokens import create_token
+
+        with patch("documents.auth_tokens.get_account", self.ACCOUNTS.get):
+            headers = {"HTTP_AUTHORIZATION": f"Token {create_token(self.ACCOUNTS[user])}"}
+            packages = self.client.get("/api/integration/packages/", **headers).json()["packages"]
+            events = self.client.get("/api/integration/events/", **headers).json()["events"]
+        return bool(packages), bool(events)
+
+    def test_fleet_applicability(self):
+        self.offer("SAMPLE-100")
+        self.assertEqual(self.seen("P-100"), (True, True))
+        self.assertEqual(self.seen("P-200"), (False, False))
+        self.assertEqual(self.seen("M-001"), (True, True))
+        self.assertEqual(self.seen("A-001"), (True, True))
+
+    def test_all_fleets(self):
+        self.offer("ALL")
+        for user in self.ACCOUNTS:
+            with self.subTest(user=user):
+                self.assertEqual(self.seen(user), (True, True))
+
+    def test_missing_or_unknown_applicability_hides_it_from_pilots_only(self):
+        for applicability in (None, "SAMPLE-999"):
+            with self.subTest(applicability=applicability):
+                ReleasedPackage.objects.all().delete()
+                PublishEvent.objects.all().delete()
+                self.offer(applicability)
+                self.assertEqual(self.seen("P-100"), (False, False))
+                self.assertEqual(self.seen("P-200"), (False, False))
+                self.assertEqual(self.seen("A-001"), (True, True))
+
+    def test_an_eligible_pilot_can_still_request_the_user_package(self):
+        self.offer("SAMPLE-100")
+        from documents.auth_tokens import create_token
+
+        portal = FakePortal()
+        portal.document_list = [{"docId": DOC, "applicability": "SAMPLE-100"}]
+        portal.offer(41, 1, xml_package(1, "2026-07-15"), download="user")
+        with patch("documents.auth_tokens.get_account", self.ACCOUNTS.get), patch(
+            "udl_integration.sync.UdlClient", return_value=portal
+        ):
+            denied = self.client.post(
+                "/api/integration/packages/41/download/",
+                HTTP_AUTHORIZATION=f"Token {create_token(self.ACCOUNTS['P-200'])}",
+            )
+            allowed = self.client.post(
+                "/api/integration/packages/41/download/",
+                HTTP_AUTHORIZATION=f"Token {create_token(self.ACCOUNTS['P-100'])}",
+            )
+        self.assertEqual(denied.status_code, 404)
+        self.assertEqual(allowed.status_code, 200, allowed.content)
+        self.assertEqual(allowed.json()["package"]["status"], "installed")
+
+
+class SsiMarkerTests(TempStoreMixin, APITestCase):
+    def test_topics_marked_ssi_in_the_portal_are_flagged_in_topic_and_navigation(self):
+        from udl_integration.installer import Expected, install_bytes
+
+        version = install_bytes(xml_package(1, "2026-07-15"), expected=Expected(DOC, 1, 11)).version
+        base = f"/api/documents/{DOC}/revisions/{version.revision}"
+        marked = self.client.get(f"{base}/topics/fmt1-t0001/").json()["topic"]
+        plain = self.client.get(f"{base}/topics/fmt1-t0002/").json()["topic"]
+        self.assertIs(marked.get("ssi"), True)
+        self.assertNotIn("ssi", plain)
+        topics = self.client.get(f"{base}/navigation/").json()["chapters"][0]["sections"][0]["topics"]
+        self.assertEqual([t.get("ssi", False) for t in topics], [True, False])

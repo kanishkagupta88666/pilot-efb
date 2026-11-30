@@ -27,7 +27,7 @@ Annotation sync rejects a change to a manual the account cannot read. Notes on a
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `EFB_READING_REQUIRES_SIGN_IN` | on | Off serves every manual to anonymous callers. Only the browser tests (`config/settings_e2e.py`) turn it off |
+| `EFB_READING_REQUIRES_SIGN_IN` | on, always | Not settable by environment variable. Only the browser-test settings module (`config/settings_e2e.py`) and the test runner turn it off |
 | `EFB_FLEET_APPLICABILITY` | `{"fleet_1": "SAMPLE-100", "fleet_2": "SAMPLE-200"}` | Account fleet to XML `<applicability>` value, as JSON |
 | `EFB_HISTORY_ROLES` | `admin` | Roles that open superseded revisions, comma-separated |
 | `EFB_OVERLAP_POLICY` | `show-upcoming` | `show-upcoming` lists a released revision as upcoming before its effective date, as Team A's v1.0 specification describes. `current-only` hides it from readers without history access |

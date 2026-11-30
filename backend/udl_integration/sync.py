@@ -26,7 +26,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from udl_integration.client import UdlClient, UdlError
+from udl_integration.client import UdlClient, UdlError, UdlNotFound
 from udl_integration.installer import Expected, InstallError, install_bytes
 from udl_integration.models import PublishEvent, ReleasedPackage, SyncCursor
 
@@ -200,6 +200,9 @@ def install_record(client: UdlClient, record: ReleasedPackage, report: CycleRepo
     return True
 
 
+NOT_RELEASED = "Not released to this app: "
+
+
 def acknowledge_record(client: UdlClient, record: ReleasedPackage, report: CycleReport) -> bool:
     if record.status != ReleasedPackage.Status.INSTALLED or record.revision_id is None:
         return False
@@ -208,6 +211,14 @@ def acknowledge_record(client: UdlClient, record: ReleasedPackage, report: Cycle
     record.ack_attempts += 1
     try:
         body = client.acknowledge(record.revision_id)
+    except UdlNotFound as error:
+        # Not released to this app (for example a file import with the wrong
+        # --revision-id). Retrying every cycle cannot help: wait until the
+        # package appears in the packages list, which retries it via deliver().
+        record.last_ack_error = f"{NOT_RELEASED}{error}"[:2000]
+        record.save(update_fields=("ack_attempts", "last_ack_error"))
+        report.errors.append(f"Acknowledgment of revision {record.revision_id} refused: not released to this app.")
+        return False
     except UdlError as error:
         record.last_ack_error = str(error)[:2000]
         record.save(update_fields=("ack_attempts", "last_ack_error"))
@@ -248,7 +259,9 @@ def run_cycle(client: UdlClient | None = None) -> CycleReport:
     # File imports and earlier failures whose acknowledgment is still owed.
     pending = ReleasedPackage.objects.filter(
         status=ReleasedPackage.Status.INSTALLED, acknowledged_at=None
-    ).exclude(revision_id=None).exclude(pk__in=[record.pk for record in records])
+    ).exclude(revision_id=None).exclude(pk__in=[record.pk for record in records]).exclude(
+        last_ack_error__startswith=NOT_RELEASED
+    )
     for record in pending:
         acknowledge_record(client, record, report)
     return report

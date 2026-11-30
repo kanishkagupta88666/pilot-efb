@@ -6,8 +6,10 @@ from django.contrib.auth.hashers import check_password
 def load_accounts():
     """Load prototype accounts from the local JSON file"""
     
-    accounts_file = (
-        settings.BASE_DIR / "auth_data" / "demo_accounts.json"
+    accounts_file = getattr(
+        settings,
+        "EFB_ACCOUNTS_FILE",
+        settings.BASE_DIR / "auth_data" / "demo_accounts.json",
     )
 
     with open(accounts_file, "r", encoding="utf-8") as file:

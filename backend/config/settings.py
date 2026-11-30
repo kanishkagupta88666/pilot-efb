@@ -87,12 +87,14 @@ EFB_SESSION_DAYS = int(os.environ.get("EFB_SESSION_DAYS", "30"))
 # Read access (documents/access.py). Enforced on the server for every read
 # endpoint; the frontend never decides who sees what.
 #
-# Unsigned reads are refused unless EFB_READING_REQUIRES_SIGN_IN is "0". Turning
-# it off serves every fleet to anonymous callers: only for the browser
-# regression tests and offline demos with synthetic data.
-EFB_READING_REQUIRES_SIGN_IN = os.environ.get(
-    "EFB_READING_REQUIRES_SIGN_IN", "1"
-).strip().lower() not in {"0", "false", "no", "off"}
+# Unsigned reads are always refused here. There is deliberately no environment
+# variable to turn this off: only the browser-test settings module
+# (config/settings_e2e.py) and the test runner open reading.
+EFB_READING_REQUIRES_SIGN_IN = True
+# The sign-in accounts (generate_demo_accounts.py writes this file).
+EFB_ACCOUNTS_FILE = os.environ.get(
+    "EFB_ACCOUNTS_FILE", str(BASE_DIR / "auth_data" / "demo_accounts.json")
+)
 # Account fleet -> XML <applicability> value. Documents marked ALL are for
 # every fleet. Override with JSON, e.g. '{"fleet_1": "SAMPLE-100"}'.
 EFB_FLEET_APPLICABILITY = json.loads(

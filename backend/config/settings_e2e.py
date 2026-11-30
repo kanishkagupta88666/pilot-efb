@@ -18,3 +18,6 @@ DATABASES = {
 
 # The browser regression tests read without signing in.
 EFB_READING_REQUIRES_SIGN_IN = False
+# A fixed day, so FM-S100 Rev 2 stays current and Rev 3 upcoming (Rev 3 takes
+# effect on 2026-12-01) and the tests do not change with the calendar.
+EFB_FIXED_TODAY = os.environ.get("EFB_FIXED_TODAY", "2026-11-29")

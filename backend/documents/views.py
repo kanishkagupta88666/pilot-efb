@@ -1,4 +1,5 @@
 import re
+from datetime import date
 
 from django.db.models import Prefetch
 from django.http import FileResponse, Http404, JsonResponse
@@ -115,6 +116,34 @@ def _get_readable_current_version(request, doc_id: str) -> DocumentVersion:
     return version
 
 
+def _get_readable_version_on(request, doc_id: str, on: str) -> DocumentVersion:
+    """The revision in force on a date (YYYY-MM-DD), as Team A's deep links name it.
+
+    Same rule as today's current revision, applied to ``on``. Access is then
+    checked as for any revision: a pilot asking for a date whose revision is
+    superseded gets "not found", like asking for that revision by number.
+    """
+    try:
+        day = date.fromisoformat(on)
+    except ValueError as error:
+        raise ApiError(400, INVALID_REQUEST, "The on date must be YYYY-MM-DD.") from error
+    reader = access.reader_for(request)
+    _check_document(reader, doc_id)
+    versions = list(
+        DocumentVersion.objects.select_related("document").filter(document_id=doc_id)
+    )
+    version = revision_status.current_revision(versions, day)
+    if version is None:
+        raise ApiError(
+            404,
+            NO_CURRENT_REVISION,
+            f"No released revision of {doc_id} is in force on {day.isoformat()}.",
+        )
+    if not access.can_read_version(reader, version):
+        raise _revision_not_found()
+    return version
+
+
 def _get_current_version(doc_id: str) -> DocumentVersion:
     """Return the document's current revision, as the library reports it."""
     _require_well_formed(doc_id, "document ID")
@@ -193,6 +222,14 @@ def document_library(request):
     return Response({"documents": summaries})
 
 
+def _ssi_topics(version: DocumentVersion) -> set[str]:
+    """Topic IDs the admin portal marked SSI (stored on install; spec 5.2)."""
+    metadata = version.metadata if isinstance(version.metadata, dict) else {}
+    udl = metadata.get("udl")
+    topics = udl.get("ssiTopics") if isinstance(udl, dict) else None
+    return {topic for topic in topics if isinstance(topic, str)} if isinstance(topics, list) else set()
+
+
 def _navigation_payload(version: DocumentVersion) -> dict:
     validate_version_tree(version)
 
@@ -206,6 +243,7 @@ def _navigation_payload(version: DocumentVersion) -> dict:
     )
     chapters: list[dict] = []
     children_by_pk: dict[int, list[dict]] = {}
+    ssi = _ssi_topics(version)
     try:
         for row in rows:
             item = {
@@ -219,6 +257,8 @@ def _navigation_payload(version: DocumentVersion) -> dict:
                 continue
             if row["node_type"] == DocumentNode.NodeType.SECTION:
                 item["topics"] = children_by_pk[row["id"]] = []
+            elif row["node_id"] in ssi:
+                item["ssi"] = True
             children_by_pk[row["parent_id"]].append(item)
     except KeyError as error:
         raise DocumentTreeIntegrityError(
@@ -307,6 +347,9 @@ def _topic_payload(version: DocumentVersion, node: DocumentNode) -> dict:
             "chapterId": chapter.node_id,
             "sectionId": section.node_id,
             "blocks": node.content_blocks,
+            # Only on topics the admin portal marked SSI, so contract-shaped
+            # payloads (contracts/) are unchanged for every other topic.
+            **({"ssi": True} if node.node_id in _ssi_topics(version) else {}),
         },
     }
 
@@ -411,7 +454,7 @@ def _node_not_found(
 @api_view(READ_METHODS)
 @authentication_classes(AUTHENTICATION)
 def resolve_node(request, doc_id: str):
-    for parameter in ("nodeId", "revision"):
+    for parameter in ("nodeId", "revision", "on"):
         if len(request.query_params.getlist(parameter)) > 1:
             raise ApiError(
                 400,
@@ -428,8 +471,12 @@ def resolve_node(request, doc_id: str):
     _require_well_formed(node_id, "node ID")
     reader = access.reader_for(request)
     # Access is checked after the version is selected and before any node lookup.
+    if "revision" in request.query_params and "on" in request.query_params:
+        raise ApiError(400, INVALID_REQUEST, "Give either revision or on, not both.")
     if "revision" in request.query_params:
         version = _get_readable_version(request, doc_id, request.query_params["revision"])
+    elif "on" in request.query_params:
+        version = _get_readable_version_on(request, doc_id, request.query_params["on"])
     else:
         version = _get_readable_current_version(request, doc_id)
 
