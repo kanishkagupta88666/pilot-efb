@@ -11,7 +11,7 @@ import { ChecklistSection } from "./ChecklistSection";
 import type { DocumentSummary } from "../types/api";
 import { formatDate } from "../utils/formatDate";
 import { ApiErrorState, EmptyState, LoadingState } from "./RequestStates";
-import { RevisionSelector, RevisionStatusChip } from "./RevisionSelector";
+import { RevisionSelector, RevisionStatusChip, revisionName } from "./RevisionSelector";
 import { InfoIcon } from "./Icons";
 import { LibraryHero, LibrarySummary } from "./LibraryHero";
 import { TopBar } from "./TopBar";
@@ -68,7 +68,7 @@ function DocumentRow({ document }: { document: DocumentSummary }) {
             selectedRevision={selected.revision}
           />
         ) : (
-          selected.revision
+          <span className="revision-name">{revisionName(selected)}</span>
         )}
       </td>
       <td>

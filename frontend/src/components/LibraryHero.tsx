@@ -1,4 +1,3 @@
-import { revisionName } from "./RevisionSelector";
 import type { DocumentSummary } from "../types/api";
 import { formatDate } from "../utils/formatDate";
 import { BookIcon, CalendarIcon, CheckIcon } from "./Icons";
@@ -82,11 +81,11 @@ export function LibrarySummary({ documents }: { documents: DocumentSummary[] }) 
           <p className="summary-card__label">Next revision</p>
           {next ? (
             <>
-              <p className="summary-card__value summary-card__value--mono">
-                {next.document.id} · {revisionName(next.revision)}
+              <p className="summary-card__value">
+                {next.document.id} · Rev {next.revision.revision}
               </p>
               <p className="summary-card__hint">
-                Takes effect {formatDate(next.revision.effectiveDate)}
+                Effective {formatDate(next.revision.effectiveDate)}
               </p>
             </>
           ) : (

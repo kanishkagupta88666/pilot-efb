@@ -630,7 +630,7 @@ time,
 }
 
 .document-table th {
-  padding: 0.75rem 1.25rem;
+  padding: 0.65rem 1rem;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
   background: var(--soft-surface);
@@ -641,7 +641,7 @@ time,
 }
 
 .document-table td {
-  padding: 1.1rem 1.25rem;
+  padding: 0.7rem 1rem;
   border-bottom: 1px solid var(--line);
   color: var(--ink-2);
   font-size: var(--text-sm);
@@ -692,6 +692,46 @@ time,
 
 .document-table__revision {
   font-weight: 700;
+}
+
+/* Compact table: subtle alternate rows, a smaller cover, fixed-width revision selectors
+   (full labels kept), the saved-offline chip under the status chip, Open aligned right. */
+.document-table tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--soft-surface) 55%, transparent);
+}
+
+.document-table .doc-cover {
+  width: 2.25rem;
+  height: 2.8rem;
+  padding-bottom: 0.35rem;
+  font-size: var(--text-xs);
+}
+
+.document-table .doc-cover--long {
+  font-size: 0.5rem;
+}
+
+.document-table .revision-selector select {
+  width: 12.5rem;
+  min-height: 2.1rem;
+  padding: 0 1.75rem 0 0.6rem;
+  font-size: var(--text-sm);
+}
+
+.document-table .revision-name {
+  display: inline-block;
+  padding-left: calc(0.6rem + 1px);
+  color: var(--ink);
+}
+
+.document-table .status-chip + .offline-chip {
+  display: block;
+  width: max-content;
+  margin: 0.3rem 0 0;
+}
+
+.document-table__open {
+  text-align: right;
 }
 
 /* A title may wrap between words, never between letters: the global "anywhere" rule
@@ -884,6 +924,7 @@ time,
   display: flex;
   align-items: center;
   gap: 1rem;
+  min-height: 5.75rem;
   padding: 1.1rem 1.25rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -931,11 +972,7 @@ time,
   color: var(--ink);
   font-size: var(--text-lg);
   font-weight: 800;
-}
-
-.summary-card__value--mono {
-  font-family: var(--mono);
-  font-size: var(--text-md);
+  line-height: 1.25;
 }
 
 .summary-card__hint {

@@ -72,3 +72,37 @@ test("at iPad portrait width the revision selector, scheduled revisions and Open
   await row.getByRole("link", { name: /^Open / }).click();
   await expect(page).toHaveURL(new RegExp(`/reader/FM-S100/${upcoming}$`));
 });
+
+for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1080]] as const) {
+  test(`the desktop table and summary cards stay compact at ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await signIn(page, "A-001");
+    await expect(page.locator(".document-table__row").first()).toBeVisible();
+    await expect(page.locator(".summary-card")).toHaveCount(3);
+    const m = await page.evaluate(() => {
+      const table = document.querySelector(".document-table") as HTMLElement;
+      const rows = [...table.querySelectorAll("tbody tr")] as HTMLElement[];
+      const left = (el: Element) => Math.round(el.getBoundingClientRect().left);
+      const cards = [...document.querySelectorAll(".summary-card")] as HTMLElement[];
+      return {
+        titleShare: rows[0].children[1].getBoundingClientRect().width / table.getBoundingClientRect().width,
+        maxRowHeight: Math.max(...rows.map((r) => r.getBoundingClientRect().height)),
+        clippedSelects: [...table.querySelectorAll("select")].filter((s) => s.scrollWidth > s.clientWidth + 1).length,
+        selectLefts: new Set([...table.querySelectorAll("select, .revision-name")].map(left)).size,
+        dateLefts: new Set(rows.map((r) => left(r.children[4].querySelector("time")!))).size,
+        openWidths: new Set([...table.querySelectorAll(".document-table__open a")].map((a) => Math.round(a.getBoundingClientRect().width))).size,
+        cardHeights: new Set(cards.map((c) => Math.round(c.getBoundingClientRect().height))).size,
+        next: cards[2]?.innerText,
+      };
+    });
+    expect(m.titleShare).toBeGreaterThanOrEqual(0.28);
+    expect(m.maxRowHeight).toBeLessThanOrEqual(96);
+    expect(m.clippedSelects).toBe(0);
+    expect(m.selectLefts).toBe(1); // revision selectors and single revisions line up
+    expect(m.dateLefts).toBe(1);
+    expect(m.openWidths).toBe(1);
+    expect(m.cardHeights).toBe(1);
+    // "FM-S100 · Rev 3" and "Effective <date>" on separate lines, from the data.
+    expect(m.next).toMatch(/Next revision\s+[A-Z0-9-]+ · Rev \d+\s+Effective \d{1,2} [A-Z][a-z]{2} \d{4}/);
+  });
+}
