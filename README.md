@@ -175,7 +175,7 @@ EFB_ANNOTATION_SYNC_ENABLED=1 EFB_DEVICE_AUDIT_ENABLED=1 python backend/manage.p
 ```
 
 - `migrate` creates `backend/db.sqlite3`, which is ignored by Git.
-- The pilot app's backend listens on port 8001, because Team A's admin portal uses 8000 in local development. The frontend reaches it through `API_PROXY_TARGET`.
+- The pilot app's backend listens on port 8001, because Team A's admin portal uses 8000 in local development. The Vite development server (port 5173) forwards `/api` to it; set `API_PROXY_TARGET` to point elsewhere.
 - `generate_demo_accounts.py` writes `backend/auth_data/demo_accounts.json` (ignored by Git) with the synthetic accounts P-100 (fleet 1 pilot), P-200 (fleet 2 pilot), M-001 (management) and A-001 (administrator), all with that password.
 - Reading needs a signed-in account. Who sees which manual and revision is decided on the server; see [docs/ACCESS_CONTROL.md](docs/ACCESS_CONTROL.md).
 - To use PostgreSQL instead, export `POSTGRES_DB` (with `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT`) or `DATABASE_URL` before these commands. Without them the backend uses SQLite. Setup steps are in [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md).
@@ -189,11 +189,12 @@ Run these from the **`frontend/` directory**, in a second terminal.
 
 ```sh
 npm install
-API_PROXY_TARGET=http://127.0.0.1:8001 VITE_AUTH_MODE=api VITE_DATA_SOURCE=api npm run dev   # open the URL it prints, sign in as P-100
+VITE_AUTH_MODE=api VITE_DATA_SOURCE=api npm run dev   # http://127.0.0.1:5173, sign in as P-100
 npm test           # unit tests
 npx tsc -b         # type check only
 npm run build      # type check, then production build into frontend/dist/
 npm run test:e2e   # browser tests; start their own servers on ports 8100, 5200 and 5201
+npx playwright test --config playwright.auth.config.ts   # signed-in browser tests; ports 8102 and 5203
 ```
 
 Without `VITE_DATA_SOURCE=api` the frontend reads mock data and runs without the backend.

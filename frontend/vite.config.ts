@@ -15,7 +15,8 @@ export default defineConfig({
   test: {
     environment: "jsdom",
   },
-  server: { proxy: apiProxy },
+  // Team B frontend: 5173 (backend 8001, Team A 8000). Fail rather than move to another port.
+  server: { port: 5173, strictPort: true, proxy: apiProxy },
   // The built app (with the service worker) served locally, for offline tests.
   preview: { proxy: apiProxy },
 });
