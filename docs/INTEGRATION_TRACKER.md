@@ -23,6 +23,22 @@ Base: `origin/main` b9fb976. Coordinator: one session; merges done only here. Sy
 | f69ab73, fd8058d | Fleet access on the admin portal integration endpoints, with package applicability read from the portal's documents list |
 | b1869da | Offline revision status uses America/Chicago, like the server |
 
+## Phase 2 (30 November 2026): acceptance checks and gap closure
+
+| Defect or gap | Fix |
+|---|---|
+| PostgreSQL CI job failed: jsonb reordered metadata keys | Metadata served in one order on every database. Verified on a local PostgreSQL server: 381 tests, ingestion, signed-in API |
+| An expired session online locked pilots out of manuals saved on the iPad | The sign-in guard counts saved revisions and the saved library |
+| After sign-out, the last pilot's notes stayed visible and new notes were attributed to them | Notes belong only to the signed-in account |
+| Orphaned notes (topic removed in the new revision) were never shown | Listed in the side panel with Keep as note / Discard |
+| Pilots lost change bars because superseded revisions are hidden | The server picks the previous revision |
+| SQLite "database is locked" (500) delayed reconnect sync | IMMEDIATE transactions with a busy timeout |
+| Offline audit actions refused by the server | Added to the allowed device actions |
+| Sign-in could be turned off by an environment variable | Only the browser-test settings can |
+| Browser-test expectations would change on 1 December | Browser-test server day fixed at 2026-11-29 |
+| Team A: deep links by date, SSI, date labels, release alerts and user downloads, new-manual applicability, repeated refused acknowledgment | Built; see `docs/team-a-integration.md` |
+| CI ran no frontend unit tests, type check or build | Added, with the signed-in Playwright suite |
+
 ## Consultants
 
 | Consultant | Assigned task | Implementation found | Commits and branch | Test evidence | Remaining defects | Status |

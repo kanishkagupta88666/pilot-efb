@@ -32,11 +32,31 @@ Annotation sync rejects a change to a manual the account cannot read. Notes on a
 | `EFB_HISTORY_ROLES` | `admin` | Roles that open superseded revisions, comma-separated |
 | `EFB_OVERLAP_POLICY` | `show-upcoming` | `show-upcoming` lists a released revision as upcoming before its effective date, as Team A's v1.0 specification describes. `current-only` hides it from readers without history access |
 
-## On the device
+## Sign-in, session and emergency reading
 
-When a different account signs in on the same iPad, the app first removes the previous account's saved manuals, PDFs, offline search index and saved pages (`frontend/src/offline/deviceOwner.ts`). Notes stay, because they are stored per owner. The same pilot signing in again keeps the saved manuals, so emergency reading after a session expires still works.
+Verified by the signed-in browser tests (`frontend/e2e-auth/`, `npx playwright test --config playwright.auth.config.ts`).
 
-A signed-out device still shows the last account's saved manuals offline. That is the emergency-reading rule: the copies belong to the last signed-in account until another account signs in.
+| Situation | What happens |
+|---|---|
+| Not signed in, online | The app sends the reader to sign in. The API refuses every manual (401), including PDFs |
+| Signed in, reload or app restart | Still signed in. The session is kept on the device until it expires |
+| Session length | `EFB_SESSION_DAYS` on the server, 30 by default. The token and the device session expire together |
+| Session expires offline (in flight) | Manuals saved on the iPad stay readable, including a cold start with no network. Notes stay visible and editable |
+| Session expired, back online | Saved manuals and the saved library still open. A banner asks the pilot to sign in to get updates. The app sends no token, so the server serves nothing new, and the refused update check removes nothing from the device |
+| A manual that is not saved, session expired, online | The app sends the reader to sign in |
+| Another fleet's manual | Not listed, and a direct link shows "Document unavailable" (404 from the server) |
+
+Emergency reading never depends on the server: it uses only the copies on the device, which the account was allowed to read when they were saved.
+
+## On a shared iPad
+
+| Situation | What happens |
+|---|---|
+| A different account signs in | Before the session starts, the previous account's saved manuals, PDFs, saved library, offline search index and saved pages are removed (`frontend/src/offline/deviceOwner.ts`). If removal fails, sign-in stops with an error |
+| The same account signs in again | Saved manuals are kept |
+| Notes, highlights, bookmarks | Stored per account. Each account sees and syncs only its own, including notes still waiting to sync. Another account's pending notes are never sent under the wrong name |
+| After sign-out | The last account's notes are hidden and nothing new is attributed to it. They reappear, and sync, when that account signs in again |
+| A signed-out device, offline | Still shows the last account's saved manuals, for emergency reading. The copies belong to that account until another account signs in |
 
 ## Limits
 
@@ -46,3 +66,4 @@ A signed-out device still shows the last account's saved manuals offline. That i
 ## Admin portal integration endpoints
 
 `/api/integration/packages/`, `/api/integration/events/` and package download requests follow the same fleet rule. Management and administrators see every package and event. A pilot sees those for manuals in the pilot's fleet or for all fleets. The fleet is judged from installed revisions and from the applicability that Team A's documents list (`GET /api/public/documents/`) gives, which each sync stores on the package. If that list cannot be read, a manual never installed here stays hidden from pilots.
+- The session lasts `EFB_SESSION_DAYS`. A pilot whose session expires on a long trip keeps reading saved manuals, but gets no updates until they sign in.

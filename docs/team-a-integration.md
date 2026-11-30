@@ -153,3 +153,21 @@ Shared files touched:
 | `.gitignore` | `backend/udl_store/` |
 
 When this is merged onto `integration/final-2026-11-29`, the new `/api/integration/` endpoints need sign-in already. If fleet access (`documents/access.py`) should also filter which packages and events a pilot sees, apply `access.reader_for` in `udl_integration/views.py`. Installed revisions themselves are read through the existing document views, so they get the coordinator's access checks automatically.
+
+## Changes on the integration branch (30 November 2026)
+
+From the acceptance review against specification v1.0:
+
+| Item | Status |
+|---|---|
+| Test 8, user downloads and alerts in the app | Built. The library shows "New releases": the latest publish events and the manuals waiting for the pilot, each with a Download button (`frontend/src/components/AdminPortalReleases.tsx`). Shown only with sign-in on and the integration enabled |
+| Test 11, deep links by date | Built. `GET /api/documents/{docId}/resolve-node/?nodeId=&on=YYYY-MM-DD` resolves in the revision in force on that date, with the same access checks; 404 "No released revision of {docId} is in force on {date}." when none is |
+| Spec 5.2, date labels | Built. Revisions show the portal's label, for example "01 DEC 2026 (Rev 3)", when present |
+| Spec 5.2 and 14, SSI | Built. Topics the portal marked SSI carry `"ssi": true` in the topic and navigation payloads (only when marked, so contract payloads are unchanged) and show an SSI marking in the reader |
+| New-manual applicability | Built. Each sync reads `GET /api/public/documents/` and stores `applicability` on the package; pilots see packages and events for their fleet and ALL; unknown applicability is hidden from pilots |
+| Acknowledgment refused as "not released" | Fixed. It is recorded and not retried every cycle; it is retried when the package appears in the packages list |
+| Test 13, forms | Not built. `UdlClient.forms()` and `submit_form()` exist; no endpoint or screen |
+| Marking-only updates (new `contentVersion` without a new release) | Not built. Needs a comparison of the documents list with the stored `contentVersion` |
+| `compliance=` attributes in `content.xml` | Open with Team A: the local `sample-fltpub.xsd` refuses them |
+
+For the live run, set `UDL_POLL_INTERVAL=30`.
