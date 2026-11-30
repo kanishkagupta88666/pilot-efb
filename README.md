@@ -181,7 +181,7 @@ EFB_ANNOTATION_SYNC_ENABLED=1 EFB_DEVICE_AUDIT_ENABLED=1 python backend/manage.p
 - To use PostgreSQL instead, export `POSTGRES_DB` (with `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT`) or `DATABASE_URL` before these commands. Without them the backend uses SQLite. Setup steps are in [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md).
 - `ingest_xml` loads one manual revision. Add `--replace` to re-ingest a revision that is already stored.
 - The admin portal (Team A) importer is off unless `UDL_INTEGRATION_ENABLED=1`; see [docs/team-a-integration.md](docs/team-a-integration.md). Never commit its token.
-- Run the backend tests with `python backend/manage.py test`.
+- Run the backend tests with `(cd backend && python manage.py test)`. Run from the repository root without `cd`, Django finds no tests.
 
 ### Frontend
 
