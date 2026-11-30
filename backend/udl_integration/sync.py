@@ -28,11 +28,14 @@ from django.utils.dateparse import parse_datetime
 
 from udl_integration.client import UdlClient, UdlError, UdlNotFound
 from udl_integration.installer import Expected, InstallError, install_bytes
+from udl_integration.locking import SyncLease
+from udl_integration.markings import refresh_markings
 from udl_integration.models import PublishEvent, ReleasedPackage, SyncCursor
 
 logger = logging.getLogger(__name__)
 
 EVENTS_CURSOR = "events.next"
+REQUEST_LOCK_WAIT = 15  # seconds a pilot's download request waits for a running cycle
 ALERT_TYPES = {"published", "scheduled", "in_force"}
 
 
@@ -44,6 +47,8 @@ class CycleReport:
     already_installed: list[int] = field(default_factory=list)
     acknowledged: list[int] = field(default_factory=list)
     waiting_for_pilot: list[int] = field(default_factory=list)
+    markings_refreshed: list[int] = field(default_factory=list)
+    skipped: str | None = None
     errors: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -105,18 +110,25 @@ def poll_events(client: UdlClient, report: CycleReport | None = None) -> CycleRe
     return report
 
 
-def _applicability_by_document(client: UdlClient, report: CycleReport) -> dict[str, str]:
+def fetch_documents(client: UdlClient, report: CycleReport) -> list | None:
+    """GET /api/public/documents/ once per cycle, or None if it cannot be read."""
+    try:
+        documents = client.documents()
+    except UdlError as error:
+        report.errors.append(f"Documents: {error}")
+        return None
+    return documents if isinstance(documents, list) else None
+
+
+def _applicability_by_document(client: UdlClient, report: CycleReport, documents: list | None = None) -> dict[str, str]:
     """docId -> applicability from the documents list (spec section 7).
 
     The package list has no applicability; the pilot app's fleet access needs
     it for packages not installed yet. If the list cannot be read, packages
     keep what they had, and pilots do not see uninstalled ones.
     """
-    try:
-        documents = client.documents()
-    except UdlError as error:
-        report.errors.append(f"Documents: {error}")
-        return {}
+    if documents is None:
+        documents = fetch_documents(client, report)
     if not isinstance(documents, list):
         return {}
     return {
@@ -126,10 +138,12 @@ def _applicability_by_document(client: UdlClient, report: CycleReport) -> dict[s
     }
 
 
-def refresh_packages(client: UdlClient, report: CycleReport | None = None) -> tuple[CycleReport, list[ReleasedPackage]]:
+def refresh_packages(
+    client: UdlClient, report: CycleReport | None = None, documents: list | None = None
+) -> tuple[CycleReport, list[ReleasedPackage]]:
     report = report or CycleReport()
     body = client.packages()
-    applicability = _applicability_by_document(client, report)
+    applicability = _applicability_by_document(client, report, documents)
     records = []
     for item in body["packages"]:
         revision_id = item.get("revisionId")
@@ -242,19 +256,36 @@ def deliver(client: UdlClient, record: ReleasedPackage, report: CycleReport) -> 
 
 
 def run_cycle(client: UdlClient | None = None) -> CycleReport:
-    """One full processing cycle. Network failures are reported, not raised."""
+    """One full processing cycle. Network failures are reported, not raised.
+
+    Only one cycle runs at a time across processes (``locking.SyncLease``);
+    a cycle that finds the lease taken does nothing and says so.
+    """
     report = CycleReport()
-    client = client or UdlClient()
+    lease = SyncLease("cycle")
+    if not lease.try_acquire():
+        report.skipped = "Another synchronization is running."
+        return report
+    try:
+        _run_cycle(client or UdlClient(), report, lease)
+    finally:
+        lease.release()
+    return report
+
+
+def _run_cycle(client: UdlClient, report: CycleReport, lease: SyncLease) -> None:
     try:
         poll_events(client, report)
     except UdlError as error:
         report.errors.append(f"Events: {error}")
+    documents = fetch_documents(client, report)
     try:
-        _, records = refresh_packages(client, report)
+        _, records = refresh_packages(client, report, documents)
     except UdlError as error:
         report.errors.append(f"Packages: {error}")
         records = list(ReleasedPackage.objects.exclude(revision_id=None))
     for record in records:
+        lease.renew()
         deliver(client, record, report)
     # File imports and earlier failures whose acknowledgment is still owed.
     pending = ReleasedPackage.objects.filter(
@@ -263,8 +294,10 @@ def run_cycle(client: UdlClient | None = None) -> CycleReport:
         last_ack_error__startswith=NOT_RELEASED
     )
     for record in pending:
+        lease.renew()
         acknowledge_record(client, record, report)
-    return report
+    lease.renew()
+    refresh_markings(client, documents, report)
 
 
 def request_download(revision_id: int, client: UdlClient | None = None) -> tuple[ReleasedPackage, CycleReport]:
@@ -276,6 +309,9 @@ def request_download(revision_id: int, client: UdlClient | None = None) -> tuple
         record.user_requested_at = timezone.now()
         record.save(update_fields=("user_requested_at",))
     report = CycleReport()
-    deliver(client or UdlClient(), record, report)
+    # Wait briefly for a running cycle rather than download the same package twice.
+    with SyncLease("request").acquire(wait_seconds=REQUEST_LOCK_WAIT):
+        record.refresh_from_db()
+        deliver(client or UdlClient(), record, report)
     record.refresh_from_db()
     return record, report

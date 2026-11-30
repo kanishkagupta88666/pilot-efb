@@ -150,6 +150,8 @@ UDL_MAX_RETRIES = int(os.environ.get("UDL_MAX_RETRIES", "3"))
 UDL_MAX_PACKAGE_BYTES = int(os.environ.get("UDL_MAX_PACKAGE_BYTES", str(64 * 1024 * 1024)))
 UDL_MAX_UNCOMPRESSED_BYTES = int(os.environ.get("UDL_MAX_UNCOMPRESSED_BYTES", str(256 * 1024 * 1024)))
 UDL_MAX_INSTALL_ATTEMPTS = int(os.environ.get("UDL_MAX_INSTALL_ATTEMPTS", "5"))
+# Seconds before an abandoned synchronization lease (crashed process) can be taken over.
+UDL_SYNC_LOCK_SECONDS = int(os.environ.get("UDL_SYNC_LOCK_SECONDS", "900"))
 # Installed package files. Must be inside the project folder (the PDF reader
 # only serves files from known folders under it).
 UDL_STORE_DIR = os.environ.get("UDL_STORE_DIR", str(BASE_DIR / "udl_store"))
