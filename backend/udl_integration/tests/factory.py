@@ -22,7 +22,7 @@ KEY = "fmt1"
 
 
 def manual_xml(revision: int, effective: str, *, doc_id: str = DOC, extra_topic: bool = False, para: str = "Original text.") -> bytes:
-    # No compliance attributes: the local sample-fltpub.xsd does not allow them (see docs).
+    # Compliance attributes are optional (documents/schema/udl-fltpub.xsd); test_installer covers them.
     extra = (
         f'      <topic id="{KEY}-t0003" number="01.10.3">\n'
         f"        <title>New topic</title>\n"

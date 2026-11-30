@@ -5,6 +5,7 @@ from importlib import import_module
 import inspect
 from io import StringIO
 import json
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -2505,3 +2506,27 @@ class VersionTreeValidationTests(TestCase):
 
         with self.assertRaises(DocumentTreeIntegrityError):
             get_normalized_document(self.document.id, self.version.revision)
+
+
+class AuthoritativeSchemaTests(TestCase):
+    """Team A's extended XSD accepts every client file and adds only the optional compliance attribute."""
+
+    def test_every_client_sample_is_valid_under_both_schemas(self):
+        from documents.xml_validation import CLIENT_XSD_PATH, DEFAULT_XSD_PATH, PROJECT_ROOT
+
+        files = sorted((PROJECT_ROOT / "sample-data" / "xml").glob("*.xml"))
+        self.assertTrue(files)
+        for xml_file in files:
+            for xsd in (CLIENT_XSD_PATH, DEFAULT_XSD_PATH):
+                with self.subTest(xml=xml_file.name, xsd=xsd.name):
+                    self.assertTrue(validate_xml(xml_path=xml_file, xsd_path=xsd).is_valid)
+
+    def test_compliance_is_the_only_difference_from_the_client_schema(self):
+        from documents.xml_validation import CLIENT_XSD_PATH, DEFAULT_XSD_PATH
+
+        client = CLIENT_XSD_PATH.read_text(encoding="utf-8")
+        udl = DEFAULT_XSD_PATH.read_text(encoding="utf-8")
+        stripped = re.sub(r'<xs:attribute name="compliance" type="xs:NMTOKENS"/>', "", udl)
+        strip_comments = lambda text: re.sub(r"\s+", "", re.sub(r"<!--.*?-->", "", text, flags=re.S))
+        self.assertEqual(strip_comments(stripped), strip_comments(client))
+        self.assertEqual(udl.count('name="compliance"'), 8)

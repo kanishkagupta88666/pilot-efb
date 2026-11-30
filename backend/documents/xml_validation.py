@@ -14,7 +14,12 @@ class _ErrorLogEntry(Protocol):
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_XML_PATH = PROJECT_ROOT / "sample-data" / "xml" / "FM-S100_Rev2.xml"
-DEFAULT_XSD_PATH = PROJECT_ROOT / "sample-data" / "schema" / "sample-fltpub.xsd"
+# The client's original schema stays unchanged in sample-data/schema/sample-fltpub.xsd.
+# Validation uses Team A's authoritative extension of it (backend/core/schema/sample-fltpub.xsd
+# in the United Document Library, add/fixes 23e6090): identical except for an optional
+# compliance attribute (xs:NMTOKENS) on chapters, sections, topics and blocks.
+CLIENT_XSD_PATH = PROJECT_ROOT / "sample-data" / "schema" / "sample-fltpub.xsd"
+DEFAULT_XSD_PATH = Path(__file__).resolve().parent / "schema" / "udl-fltpub.xsd"
 
 
 @dataclass(frozen=True)

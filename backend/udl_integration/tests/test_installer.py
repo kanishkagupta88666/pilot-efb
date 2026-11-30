@@ -10,7 +10,7 @@ from documents import pdf_rendition, revision_status, search
 from documents.models import ContentAnchor, Document, DocumentNode, DocumentVersion
 from udl_integration.installer import Expected, InstallError, install_bytes, read_installed_json
 from udl_integration.models import ReleasedPackage
-from udl_integration.tests.factory import DOC, TempStoreMixin, build_zip, pdf_only_files, xml_files, xml_package
+from udl_integration.tests.factory import DOC, KEY, TempStoreMixin, build_zip, pdf_only_files, xml_files, xml_package
 
 
 class InstallXmlTests(TempStoreMixin, TestCase):
@@ -113,11 +113,51 @@ class InstallXmlTests(TempStoreMixin, TestCase):
         self.assertFalse(Document.objects.exists())
         self.assertEqual(self.stored_files(), [])
 
-    def test_compliance_attributes_in_content_xml_are_refused_by_the_local_schema(self):
-        # Spec 9 allows compliance="..." in content.xml; the local XSD copy does not.
-        # Open item for Team A (docs/team-a-integration.md): this test changes if the XSD is updated.
+    def test_compliance_attributes_in_content_xml_are_accepted(self):
+        # Spec 9 and Team A's authoritative XSD allow compliance="..." on chapters, sections, topics and blocks.
         manifest, files = xml_files(1, "2026-07-15")
-        files["content.xml"] = files["content.xml"].replace(b'number="01">', b'number="01" compliance="IOSA">', 1)
+        files["content.xml"] = (
+            files["content.xml"]
+            .replace(b'number="01">', b'number="01" compliance="IOSA">', 1)
+            .replace(f'<para id="{KEY}-p0001">'.encode(), f'<para id="{KEY}-p0001" compliance="EASA FAA-121">'.encode(), 1)
+        )
+        install_bytes(build_zip(manifest, files))
+        self.assertTrue(DocumentVersion.objects.filter(document_id=DOC, revision=1).exists())
+
+    def test_publication_effective_date_wins_over_the_xml_date(self):
+        # Team A publishes with its own effective date and keeps content.xml unchanged
+        # (live run 30 Nov 2026: FOM rev 13, XML 2026-11-15, published 2026-12-01).
+        manifest, files = xml_files(1, "2026-07-15")
+        files["content.xml"] = files["content.xml"].replace(
+            b"<effectiveDate>2026-07-15</effectiveDate>", b"<effectiveDate>2026-06-01</effectiveDate>", 1
+        )
+        self.assertIn(b"<effectiveDate>2026-06-01</effectiveDate>", files["content.xml"])
+        install_bytes(build_zip(manifest, files))
+        version = DocumentVersion.objects.get(document_id=DOC, revision=1)
+        self.assertEqual(version.effective_date, date(2026, 7, 15))
+        self.assertEqual(version.metadata["effectiveDate"], "2026-07-15")
+        self.assertEqual(version.metadata["xmlEffectiveDate"], "2026-06-01")
+        self.assertEqual(version.metadata["udl"]["effectiveDate"], "2026-07-15")
+
+    def test_identity_mismatch_is_still_refused(self):
+        manifest, files = xml_files(1, "2026-07-15")
+        files["content.xml"] = files["content.xml"].replace(b"<revision>1</revision>", b"<revision>7</revision>", 1)
+        self.assertIn(b"<revision>7</revision>", files["content.xml"])
+        with self.assertRaisesMessage(InstallError, "but the manifest says"):
+            install_bytes(build_zip(manifest, files))
+        self.assertFalse(DocumentVersion.objects.exists())
+
+    def test_ssi_attribute_in_content_xml_is_still_refused(self):
+        # SSI is carried per topic in nodes.json, never as an XML attribute.
+        manifest, files = xml_files(1, "2026-07-15")
+        files["content.xml"] = files["content.xml"].replace(b'number="01">', b'number="01" ssi="true">', 1)
+        with self.assertRaisesMessage(InstallError, "ssi"):
+            install_bytes(build_zip(manifest, files))
+        self.assertFalse(DocumentVersion.objects.exists())
+
+    def test_malformed_compliance_value_is_refused(self):
+        manifest, files = xml_files(1, "2026-07-15")
+        files["content.xml"] = files["content.xml"].replace(b'number="01">', b'number="01" compliance="IOSA, EASA">', 1)
         with self.assertRaisesMessage(InstallError, "compliance"):
             install_bytes(build_zip(manifest, files))
         self.assertFalse(DocumentVersion.objects.exists())

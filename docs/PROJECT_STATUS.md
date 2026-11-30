@@ -20,15 +20,16 @@ Pilot EFB is a complete prototype, integrated on `main` (merge of pull request #
 
 | Suite | Result |
 |---|---:|
-| Backend, SQLite | 419 passed |
-| Backend, PostgreSQL | 419 passed |
+| Backend, SQLite | 425 passed |
+| Backend, PostgreSQL | 425 passed |
 | Frontend unit | 138 passed |
 | Playwright regression | 38 passed |
 | Playwright signed-in workflows | 14 passed |
 | TypeScript and production build | Passed |
 | Fresh clone of `main` following the README | Verified |
+| Live Team A acceptance tests (30 November 2026) | 14 of 14 passed |
 
-The integration with Team A is validated against mocked responses, synthetic release packages and a stand-in portal. Browser tests run in desktop Chrome. Physical iPad testing ([IPAD_ACCEPTANCE_CHECKLIST.md](IPAD_ACCEPTANCE_CHECKLIST.md)) and validation against Team A's live system ([team-a-live-runbook.md](team-a-live-runbook.md)) are separate procedures.
+The integration with Team A was validated live on 30 November 2026 against Team A's branch `add/fixes` at commit `23e6090`: all 14 formal acceptance tests passed ([team-a-live-runbook.md](team-a-live-runbook.md)). Refreshing markings on an already published revision is validated with simulated responses only, because Team A allows marking changes only before publication. The automated suites use mocked responses, synthetic release packages and a stand-in portal. Browser tests run in desktop Chrome. Physical iPad testing ([IPAD_ACCEPTANCE_CHECKLIST.md](IPAD_ACCEPTANCE_CHECKLIST.md)) is a separate procedure.
 
 ## Prototype boundaries
 
@@ -36,7 +37,7 @@ The integration with Team A is validated against mocked responses, synthetic rel
 - SSI topics are marked, not restricted; see [ACCESS_CONTROL.md](ACCESS_CONTROL.md).
 - Reader acknowledgment is stored on the device.
 - `melItem` blocks in the MEL sample are skipped during ingestion.
-- The sample XSD refuses `compliance` and `ssi` attributes that Team A's specification permits in `content.xml`.
+- `content.xml` is validated against Team A's authoritative XSD, which adds an optional `compliance` attribute. `ssi` attributes are refused, because SSI is carried in `nodes.json`.
 - No production deployment, HTTPS or web server configuration is included.
 
 ## Delivery history

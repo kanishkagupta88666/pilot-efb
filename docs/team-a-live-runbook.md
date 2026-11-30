@@ -2,7 +2,37 @@
 
 For the live connection to the admin portal today, ahead of the client meeting on 2 December. The background is in [team-a-integration.md](team-a-integration.md). Integration spec: v1.0, 24 November 2026, format `udl-release/1`.
 
-**M** = verified with mocked responses and synthetic packages only. **L** = confirmed only once run against Team A. Nothing in this file has been run against Team A yet.
+**M** = verified with mocked responses and synthetic packages only. **L** = confirmed against Team A's live system.
+
+## Results of the live run (30 November 2026)
+
+Team A ran branch `add/fixes` at commit `23e6090`. **All 14 acceptance tests in section 5 passed live (L).** Evidence for each test:
+
+| # | Evidence |
+|---|---|
+| 1 | `udl_check` printed `Consumer: Team B pilot app` and the 9 released packages |
+| 2 | No token and a wrong token: 401 with `WWW-Authenticate: Bearer`; `udl_check` with a wrong token: `UdlAuthError … 401` |
+| 3 | `events/`: 200 with `events` and `next`; the cursor is stored as `events.next` |
+| 4 | First `udl_sync`: 8 automatic packages installed and acknowledged, the user package waiting, `errors: []`; every file's SHA-256 matched the manifest when recomputed independently |
+| 5 | Repeat acknowledgment: 200 with the same `deliveredAt` |
+| 6 | Revisions in review, published but not released, and nonexistent: 404 each |
+| 7 | WOM rev 8 published and released live: its `scheduled` event was picked up, and it was installed and acknowledged 16.7 s after release |
+| 8 | MEL-S100 stayed `offered` until P-100 requested it, then 200 `installed`, `acknowledged: true`; P-200: 404 |
+| 9 | Team A's change records and Pilot EFB's comparison both match the client's keys on all seven lists, for rev 1→2 and rev 2→3 |
+| 10 | Team A's classifier and Pilot EFB's annotation status agree with all four cases |
+| 11 | All seven deep links resolved as P-100 and as A-001; P-200 refused |
+| 12 | The note on `fm100-p00158` is listed under "Removed in Revision 3" with its original text |
+| 13 | 201 with `submittedBy: "P-100"`; the four answers appeared unchanged in the recipient's inbox; invalid answers and a client-supplied `submittedBy` got 400 |
+| 14 | FOM rev 13 imported from a file, then linked on its API release without reinstalling and acknowledged once. A package file from Team A's own outbox installed with matching checksums; its acknowledgment stayed parked because it was not released to this consumer |
+
+Two defects on the Pilot EFB side were found and fixed:
+
+- **Compliance attribute refused.** Validation now uses Team A's authoritative XSD, which adds an optional `compliance` attribute (section 8).
+- **XML effective date required to match.** The installer required the XML's effective date to equal the date chosen at publication. It now takes the date from the manifest.
+
+**Not testable live:** the `contentVersion` marking refresh in section 6. Team A's system allows SSI and other marking changes only on drafts, so a published revision's `contentVersion` never changes. That refresh is validated with simulated responses only. Live, an SSI marking made on a draft arrived with the published revision and was shown on that topic only.
+
+For the integrated demonstration setup, see [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md).
 
 ## Dates that matter today
 
@@ -29,7 +59,7 @@ Never put the token in a file, a commit, a chat, a screenshot or a slide. Our ba
 
 ```sh
 python backend/manage.py migrate
-(cd backend && python manage.py test udl_integration)        # expect OK (128 tests)
+(cd backend && python manage.py test udl_integration)        # expect OK (132 tests)
 EFB_ANNOTATION_SYNC_ENABLED=1 python backend/manage.py runserver 127.0.0.1:8001   # terminal 1
 cd frontend && VITE_AUTH_MODE=api VITE_DATA_SOURCE=api npm run dev                # terminal 2
 cd backend                                                                         # terminal 3: commands below
@@ -236,7 +266,7 @@ print("kept at", path)'
 
 This downloads and verifies the package but **does not install or acknowledge it**; Team A's audit records one download. Then:
 
-- `attribute 'compliance' is not allowed` or `attribute 'ssi' is not allowed`: the known gap. Our `sample-data/schema/sample-fltpub.xsd` declares only `id`/`number` on chapter, section and topic and only `id` on blocks, with no `xs:anyAttribute`. Ask Team A for the XSD they validate against. Until then, ask for a package without those attributes for the demo. Don't edit the XSD by hand during the session.
+- `compliance` is allowed: we validate against Team A's authoritative XSD (`backend/documents/schema/udl-fltpub.xsd`). `attribute 'ssi' is not allowed` is correct, because SSI comes from `nodes.json`. Any other `not allowed` attribute is outside Team A's own XSD, so send Team A the message. Don't edit the XSD by hand during the session.
 - Any other XSD message: send Team A the line numbers and messages printed above.
 - To confirm our XSD accepts the client's own files: `python manage.py test documents.tests` (validates the sample XML).
 

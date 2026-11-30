@@ -87,7 +87,7 @@ What each folder and important file is for. Generated files, dependencies and lo
 | `sample-data/xml/` | Eight synthetic XML revisions: FM-S100 Rev 0–3, FM-S200, FOM, MEL-S100, WOM |
 | `sample-data/pdf/` | PDF renditions of the XML revisions |
 | `sample-data/pdf-only/` | Two PDF-only bulletins |
-| `sample-data/schema/sample-fltpub.xsd` | The client's schema |
+| `sample-data/schema/sample-fltpub.xsd` | The client's schema, unchanged. Validation uses Team A's extension of it, `backend/documents/schema/udl-fltpub.xsd` |
 | `sample-data/manifest.json` | Metadata for every document |
 | `sample-data/revision-keys/` | Expected differences between revisions and the four annotation cases |
 | `sample-data/deep_link_samples.json` | Seven deep-link test cases |
