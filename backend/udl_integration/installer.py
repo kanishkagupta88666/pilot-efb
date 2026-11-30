@@ -311,7 +311,14 @@ def _install_xml(package: ReleasePackage, staging: Path, *, replace: bool) -> Do
         )
     version = DocumentVersion.objects.get(document_id=package.doc_id, revision=package.number)
     if version.effective_date != package.effective_date:
-        raise InstallError("content.xml effectiveDate does not match the manifest.")
+        # Spec 3 and 9: the approver chooses the effective date when publishing, and
+        # content.xml is stored unchanged, so its <effectiveDate> can differ. The
+        # manifest's date is authoritative; the caller saves it on the version. The
+        # file's own date is kept for reference.
+        metadata = dict(version.metadata or {})
+        metadata["xmlEffectiveDate"] = version.effective_date.isoformat()
+        metadata["effectiveDate"] = package.effective_date.isoformat()
+        version.metadata = metadata
     return version
 
 

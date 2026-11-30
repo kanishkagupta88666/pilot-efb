@@ -29,7 +29,7 @@ Never put the token in a file, a commit, a chat, a screenshot or a slide. Our ba
 
 ```sh
 python backend/manage.py migrate
-(cd backend && python manage.py test udl_integration)        # expect OK (130 tests)
+(cd backend && python manage.py test udl_integration)        # expect OK (132 tests)
 EFB_ANNOTATION_SYNC_ENABLED=1 python backend/manage.py runserver 127.0.0.1:8001   # terminal 1
 cd frontend && VITE_AUTH_MODE=api VITE_DATA_SOURCE=api npm run dev                # terminal 2
 cd backend                                                                         # terminal 3: commands below

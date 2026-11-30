@@ -25,7 +25,7 @@ integration guide v2. The code is in `backend/udl_integration/`.
 - `format` must be `udl-release/1`. `docId`, `number`, `label`, `effectiveDate` and `contentFormat` are type-checked, and `previousRevision` must be earlier.
 - Every file except `manifest.json` must be listed in `manifest.sha256` and match it. Every listed file must be present.
 - XML packages need `content.xml` and `nodes.json`. PDF-only packages need `rendition.pdf` and must not have `content.xml`. `rendition.pdf` must start with `%PDF-`.
-- Identity is checked across `manifest`, `nodes.json` (`docId`, `revision`), `changes.json` (`docId`, `toRevision`, `fromRevision` = `previousRevision`), `content.xml` meta (`docId`, `revision`, `effectiveDate`) and the portal's listing (`docId`, `revision`). The revision is identified by `docId` and `number`, never by the file name.
+- Identity is checked across `manifest`, `nodes.json` (`docId`, `revision`), `changes.json` (`docId`, `toRevision`, `fromRevision` = `previousRevision`), `content.xml` meta (`docId`, `revision`) and the portal's listing (`docId`, `revision`). The revision is identified by `docId` and `number`, never by the file name. The effective date comes from the manifest: the approver chooses it when publishing and `content.xml` is stored unchanged (spec 3 and 9), so the file's `<effectiveDate>` may differ. It is kept as `metadata.xmlEffectiveDate` (found live on 30 November 2026: FOM rev 13, XML 2026-11-15, published 2026-12-01).
 - Effective dates must rise with revision numbers.
 
 ### Installation

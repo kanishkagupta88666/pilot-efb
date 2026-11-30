@@ -20,8 +20,8 @@ Pilot EFB is a complete prototype, integrated on `main` (merge of pull request #
 
 | Suite | Result |
 |---|---:|
-| Backend, SQLite | 423 passed |
-| Backend, PostgreSQL | 423 passed |
+| Backend, SQLite | 425 passed |
+| Backend, PostgreSQL | 425 passed |
 | Frontend unit | 138 passed |
 | Playwright regression | 38 passed |
 | Playwright signed-in workflows | 14 passed |

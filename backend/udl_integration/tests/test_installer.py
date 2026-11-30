@@ -124,6 +124,29 @@ class InstallXmlTests(TempStoreMixin, TestCase):
         install_bytes(build_zip(manifest, files))
         self.assertTrue(DocumentVersion.objects.filter(document_id=DOC, revision=1).exists())
 
+    def test_publication_effective_date_wins_over_the_xml_date(self):
+        # Team A publishes with its own effective date and keeps content.xml unchanged
+        # (live run 30 Nov 2026: FOM rev 13, XML 2026-11-15, published 2026-12-01).
+        manifest, files = xml_files(1, "2026-07-15")
+        files["content.xml"] = files["content.xml"].replace(
+            b"<effectiveDate>2026-07-15</effectiveDate>", b"<effectiveDate>2026-06-01</effectiveDate>", 1
+        )
+        self.assertIn(b"<effectiveDate>2026-06-01</effectiveDate>", files["content.xml"])
+        install_bytes(build_zip(manifest, files))
+        version = DocumentVersion.objects.get(document_id=DOC, revision=1)
+        self.assertEqual(version.effective_date, date(2026, 7, 15))
+        self.assertEqual(version.metadata["effectiveDate"], "2026-07-15")
+        self.assertEqual(version.metadata["xmlEffectiveDate"], "2026-06-01")
+        self.assertEqual(version.metadata["udl"]["effectiveDate"], "2026-07-15")
+
+    def test_identity_mismatch_is_still_refused(self):
+        manifest, files = xml_files(1, "2026-07-15")
+        files["content.xml"] = files["content.xml"].replace(b"<revision>1</revision>", b"<revision>7</revision>", 1)
+        self.assertIn(b"<revision>7</revision>", files["content.xml"])
+        with self.assertRaisesMessage(InstallError, "but the manifest says"):
+            install_bytes(build_zip(manifest, files))
+        self.assertFalse(DocumentVersion.objects.exists())
+
     def test_ssi_attribute_in_content_xml_is_still_refused(self):
         # SSI is carried per topic in nodes.json, never as an XML attribute.
         manifest, files = xml_files(1, "2026-07-15")

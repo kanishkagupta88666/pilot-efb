@@ -708,8 +708,8 @@ Results for the final integrated code, merged to `main` at `2695921` and tested 
 
 | Test suite | Result |
 |---|---:|
-| Backend — SQLite | 423 passed |
-| Backend — PostgreSQL | 423 passed |
+| Backend — SQLite | 425 passed |
+| Backend — PostgreSQL | 425 passed |
 | Frontend unit tests | 138 passed |
 | Playwright regression | 38 passed |
 | Playwright signed-in workflows | 14 passed |
@@ -718,7 +718,7 @@ Results for the final integrated code, merged to `main` at `2695921` and tested 
 | GitHub Actions CI | Passed |
 | Clean-clone startup | Verified |
 
-The backend suite runs on both database engines. That makes **613 distinct test cases** (423 + 138 + 38 + 14) and **1,036 test executions** across the five suite runs.
+The backend suite runs on both database engines. That makes **615 distinct test cases** (425 + 138 + 38 + 14) and **1,040 test executions** across the five suite runs.
 
 **Commands**
 
