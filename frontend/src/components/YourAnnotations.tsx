@@ -79,8 +79,13 @@ export function YourAnnotations({
 
   const inManual = store.annotations.filter((annotation) => annotation.documentId === docId);
   const live = inManual.filter((annotation) => !annotation.detached);
-  const inTopic = live.filter((annotation) => annotation.topicId === topic?.id);
+  const inTopic = live.filter(
+    (annotation) => annotation.topicId === topic?.id && statuses?.get(annotation.id)?.status !== "removed",
+  );
   const kept = inManual.filter((annotation) => annotation.detached);
+  // Text gone from this revision (its paragraph, or its whole topic): shown here
+  // on every topic, because the topic it was on may no longer exist.
+  const removed = live.filter((annotation) => statuses?.get(annotation.id)?.status === "removed");
   const elsewhere = live.filter((annotation) => {
     const status = statuses?.get(annotation.id);
     return status?.changed && status.topicId && status.topicId !== topic?.id;
@@ -156,6 +161,38 @@ export function YourAnnotations({
                 </li>
               );
             })}
+          </ul>
+        </div>
+      )}
+      {removed.length > 0 && (
+        <div className="your-annotations__group your-annotations__removed">
+          <h3>Removed in Revision {revision} ({removed.length})</h3>
+          <p className="page-nav__empty">The text these were on is no longer in the manual. Nothing has been deleted.</p>
+          <ul className="your-annotations__kept">
+            {removed.map((annotation) => (
+              <li key={annotation.id}>
+                <p>
+                  {annotation.topicNumber}: <del>{shorten(annotation.quote || annotation.anchorText, 200)}</del>
+                </p>
+                {annotation.note && <p>{annotation.note}</p>}
+                <button
+                  className="text-button"
+                  onClick={() =>
+                    store.update(annotation.id, {
+                      detached: true,
+                      kind: "note",
+                      note: annotation.note || `Kept from ${annotation.topicNumber}: “${shorten(annotation.quote, 300)}”`,
+                    })
+                  }
+                  type="button"
+                >
+                  Keep as note
+                </button>{" "}
+                <button className="text-button" onClick={() => store.remove(annotation.id)} type="button">
+                  Discard
+                </button>
+              </li>
+            ))}
           </ul>
         </div>
       )}

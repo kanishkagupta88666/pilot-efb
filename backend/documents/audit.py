@@ -47,6 +47,8 @@ DEVICE_ACTIONS = {
     "deeplink.opened": "Followed a deep link",
     "search.performed": "Searched",
     "search.index_saved": "Saved the search index for offline use",
+    "offline.revision_saved": "Saved a manual revision for offline reading",
+    "offline.revision_removed": "Removed a saved revision from the device",
     "revision.compared": "Opened a revision comparison",
     "change.inspected": "Opened a change panel",
     "pdf.viewed": "Opened the PDF print view",

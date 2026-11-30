@@ -7,6 +7,11 @@ from django.core.exceptions import ImproperlyConfigured
 
 POSTGRES_ENGINE = "django.db.backends.postgresql"
 SQLITE_ENGINE = "django.db.backends.sqlite3"
+# Several iPads write at once (annotation sync, device audit). SQLite's default
+# deferred transactions fail with "database is locked" when two of them try to
+# write; IMMEDIATE takes the write lock at the start and waits up to the
+# timeout instead (Django 5.1+).
+SQLITE_OPTIONS = {"timeout": 20, "transaction_mode": "IMMEDIATE"}
 POSTGRES_VARIABLES = (
     "POSTGRES_DB",
     "POSTGRES_USER",
@@ -56,7 +61,7 @@ def database_settings(environ: Mapping[str, str], base_dir: Path) -> dict[str, A
             "Set POSTGRES_DB to use PostgreSQL, or unset them to use SQLite."
         )
     else:
-        return {"ENGINE": SQLITE_ENGINE, "NAME": base_dir / "db.sqlite3"}
+        return {"ENGINE": SQLITE_ENGINE, "NAME": base_dir / "db.sqlite3", "OPTIONS": dict(SQLITE_OPTIONS)}
 
     if "POSTGRES_TEST_DB" in variables:
         settings["TEST"] = {"NAME": variables["POSTGRES_TEST_DB"]}

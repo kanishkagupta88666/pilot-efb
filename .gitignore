@@ -1,6 +1,8 @@
 node_modules/
 dist/
 dist-e2e/
+dist-e2e-auth/
+dist-auth/
 .venv/
 __pycache__/
 *.pyc

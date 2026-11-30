@@ -22,7 +22,7 @@ export function AuthBoundary({ children }: { children: ReactNode }) {
   }, []);
   if (!AUTH_ENABLED || location.pathname === '/sign-in') return <>{children}</>;
   const session = readSession();
-  const reading = location.pathname.startsWith('/reader/') || location.pathname === '/open';
+  const reading = location.pathname.startsWith('/reader/') || location.pathname === '/open' || location.pathname === '/';
   const returnTo = encodeURIComponent(location.pathname + location.search + location.hash);
   if (reading && saved === null) return <main role="status">Checking saved reading…</main>;
   const invalid = !session || isExpired(session) || rejectedToken === session.token;

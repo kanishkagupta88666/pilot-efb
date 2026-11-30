@@ -3,7 +3,7 @@ from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase
 
-from config.database import POSTGRES_ENGINE, SQLITE_ENGINE, database_settings
+from config.database import POSTGRES_ENGINE, SQLITE_ENGINE, SQLITE_OPTIONS, database_settings
 
 BASE_DIR = Path("/srv/pilot-efb/backend")
 
@@ -14,7 +14,7 @@ class DatabaseSettingsTests(SimpleTestCase):
             with self.subTest(environ=environ):
                 self.assertEqual(
                     database_settings(environ, BASE_DIR),
-                    {"ENGINE": SQLITE_ENGINE, "NAME": BASE_DIR / "db.sqlite3"},
+                    {"ENGINE": SQLITE_ENGINE, "NAME": BASE_DIR / "db.sqlite3", "OPTIONS": SQLITE_OPTIONS},
                 )
 
     def test_postgres_variables_select_postgresql(self):
