@@ -358,10 +358,13 @@ export function ApiReader() {
   }, [pageData, revision]);
 
   useEffect(() => {
-    if (!navigation || !selectedTopicId || previousRevision === undefined) {
+    if (!navigation || !selectedTopicId) {
       setChangesData({ status: "none" });
       return;
     }
+    // Pilots do not see superseded revisions in the library, but may still
+    // compare with the one just before (backend/documents/access.py): leave
+    // "from" out and the server picks the previous revision.
     const controller = new AbortController();
     setChangesData({ status: "loading" });
     void getNodeChangesFromApi(
@@ -372,6 +375,10 @@ export function ApiReader() {
       controller.signal,
     ).then((result) => {
       if (controller.signal.aborted) return;
+      if (!result.ok && result.error.code === "NO_PREVIOUS_REVISION") {
+        setChangesData({ status: "none" });
+        return;
+      }
       if (
         !result.ok ||
         result.data.topicId !== selectedTopicId ||
@@ -528,7 +535,7 @@ export function ApiReader() {
             approximate={metadata.source === "pdf-only"}
             onToggleChanges={() => setShowChanges((value) => !value)}
             placement="panel"
-            previousRevision={previousRevision}
+            previousRevision={changesData.status === "ready" ? changesData.changes.fromRevision : previousRevision}
             revision={pageData.navigation.version.revision}
             showChanges={showChanges}
           />
@@ -657,7 +664,7 @@ export function ApiReader() {
             approximate={metadata.source === "pdf-only"}
             onToggleChanges={() => setShowChanges((value) => !value)}
             placement="inline"
-            previousRevision={previousRevision}
+            previousRevision={changesData.status === "ready" ? changesData.changes.fromRevision : previousRevision}
             revision={pageData.navigation.version.revision}
             showChanges={showChanges}
           />

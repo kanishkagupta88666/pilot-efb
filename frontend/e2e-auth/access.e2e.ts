@@ -39,9 +39,11 @@ test("each account sees only its fleet's manuals, and revisions by role", async 
   await expect(heading(page)).toHaveText("Document unavailable");
   await page.goto("/reader/FM-S100/1");
   await expect(page.locator("main")).toContainText(/not available/i);
-  // Current and upcoming open.
-  await page.goto("/reader/FM-S100/2");
+  // Current and upcoming open. The pilot still sees what changed since the
+  // superseded Rev 1 (change bars), though Rev 1 itself does not open.
+  await page.goto("/reader/FM-S100/2?topicId=fm100-t1193");
   await expect(page.locator(".topic-number").first()).toBeVisible();
+  await expect(page.locator("p:visible", { hasText: /in this topic since Revision 1/ }).first()).toBeVisible();
   await page.goto("/reader/FM-S100/3");
   await expect(page.locator("main")).toContainText(/Upcoming/);
   await context.close();
