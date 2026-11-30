@@ -11,6 +11,8 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 
+from documents import access
+from documents.models import DocumentVersion
 from documents.api_errors import AUTHENTICATION_REQUIRED, FEATURE_DISABLED, ApiError
 from documents.permissions import AUTHENTICATION
 from udl_integration import sync
@@ -25,6 +27,33 @@ class SignedInIntegrationAccess(BasePermission):
         if not request.user or not request.user.is_authenticated:
             raise ApiError(401, AUTHENTICATION_REQUIRED, "Sign in with a valid token to use this endpoint.")
         return True
+
+
+def _visible_doc(request):
+    """A test for doc IDs this caller may see, by documents/access.py.
+
+    Management and administrators see every package and event. A pilot sees
+    those for documents with an installed revision in the pilot's fleet (or
+    for all fleets), so a new revision of a manual the pilot already reads is
+    visible before it is installed. The portal's package list carries no
+    applicability, so a manual never installed here stays hidden from pilots
+    until an administrator installs it.
+    """
+    reader = access.reader_for(request)
+    if reader.all_fleets:
+        return lambda doc_id: True
+    seen: dict[str, bool] = {}
+
+    def visible(doc_id: str) -> bool:
+        if doc_id not in seen:
+            installed = DocumentVersion.objects.filter(document_id=doc_id).only("metadata")
+            seen[doc_id] = any(
+                access.can_read_applicability(reader, access.version_applicability(version))
+                for version in installed
+            )
+        return seen[doc_id]
+
+    return visible
 
 
 def _package(record: ReleasedPackage) -> dict:
@@ -80,7 +109,8 @@ def status(request):
 @authentication_classes(AUTHENTICATION)
 @permission_classes([SignedInIntegrationAccess])
 def packages(request):
-    return Response({"packages": [_package(record) for record in ReleasedPackage.objects.all()]})
+    visible = _visible_doc(request)
+    return Response({"packages": [_package(r) for r in ReleasedPackage.objects.all() if visible(r.doc_id)]})
 
 
 @api_view(["GET"])
@@ -94,13 +124,19 @@ def events(request):
         if not after.isdigit():
             raise ApiError(400, "invalid_parameter", "after must be a whole number.")
         queryset = queryset.filter(id__gt=int(after))
-    return Response({"events": [{"localId": event.id, **_event(event)} for event in queryset[:200]]})
+    visible = _visible_doc(request)
+    return Response({
+        "events": [{"localId": event.id, **_event(event)} for event in queryset[:200] if visible(event.doc_id)]
+    })
 
 
 @api_view(["POST"])
 @authentication_classes(AUTHENTICATION)
 @permission_classes([SignedInIntegrationAccess])
 def request_download(request, revision_id: int):
+    record = ReleasedPackage.objects.filter(revision_id=revision_id).only("doc_id").first()
+    if record is not None and not _visible_doc(request)(record.doc_id):
+        raise ApiError(404, "not_found", f"No released package with revision id {revision_id}.")
     try:
         record, report = sync.request_download(revision_id)
     except ReleasedPackage.DoesNotExist as error:

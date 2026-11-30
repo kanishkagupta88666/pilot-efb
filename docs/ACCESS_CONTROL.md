@@ -42,3 +42,7 @@ A signed-out device still shows the last account's saved manuals offline. That i
 
 - Accounts are the prototype's demo accounts, not production SSO.
 - Tokens are signed and expire after `EFB_SESSION_DAYS`. There is no server-side revocation.
+
+## Admin portal integration endpoints
+
+`/api/integration/packages/`, `/api/integration/events/` and package download requests follow the same fleet rule. Management and administrators see every package and event. A pilot sees those for manuals with an installed revision in the pilot's fleet or for all fleets, so a new revision of a manual the pilot reads is visible before it is installed. Team A's package list carries no applicability, so a manual never installed here stays hidden from pilots until an administrator installs it. Adding `applicability` to the package list, or reading it from the documents list, is an open item with Team A.

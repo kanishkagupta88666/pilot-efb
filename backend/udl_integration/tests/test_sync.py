@@ -254,17 +254,63 @@ class DeliveryTests(TempStoreMixin, TestCase):
         return str(path)
 
 
+def manager(username):
+    """An all-fleet account: these tests are about delivery, not fleets (see FleetVisibilityTests)."""
+    from django.contrib.auth.models import Group
+
+    user = make_user(username)
+    user.groups.add(Group.objects.get_or_create(name="management")[0])
+    return user
+
+
+def fleet_pilot(username, fleet):
+    from django.contrib.auth.models import Group
+
+    user = make_user(username)
+    user.groups.add(Group.objects.get_or_create(name=fleet)[0])
+    return user
+
+
+class FleetVisibilityTests(TempStoreMixin, APITestCase):
+    """The fixture manual is SAMPLE-100: fleet 1 sees its packages, fleet 2 does not."""
+
+    def setUp(self):
+        super().setUp()
+        self.portal = FakePortal()
+        self.portal.offer(21, 1, xml_package(1, "2026-07-15"))
+        self.portal.offer(22, 2, xml_package(2, "2026-12-15"), download="user")
+        self.portal.event_pages = [([event(21, "published")], "n")]
+        with patch("udl_integration.sync.UdlClient", return_value=self.portal):
+            sync.run_cycle(self.portal)
+        sync.poll_events(self.portal)
+
+    def listed(self, user):
+        self.client.force_authenticate(user)
+        packages = self.client.get("/api/integration/packages/").json()["packages"]
+        events = self.client.get("/api/integration/events/").json()["events"]
+        return [p["revisionId"] for p in packages], [e["revisionId"] for e in events]
+
+    def test_a_pilot_sees_packages_and_events_only_for_the_own_fleet(self):
+        self.assertEqual(self.listed(fleet_pilot("one", "fleet_1")), ([21, 22], [21]))
+        self.assertEqual(self.listed(fleet_pilot("two", "fleet_2")), ([], []))
+        self.assertEqual(self.listed(manager("boss")), ([21, 22], [21]))
+
+    def test_a_pilot_cannot_request_another_fleets_package(self):
+        self.client.force_authenticate(fleet_pilot("two", "fleet_2"))
+        self.assertEqual(self.client.post("/api/integration/packages/22/download/").status_code, 404)
+
+
 class EndpointTests(TempStoreMixin, APITestCase):
     def test_sign_in_required_and_token_never_returned(self):
         self.assertEqual(self.client.get("/api/integration/packages/").status_code, 401)
-        self.client.force_authenticate(make_user("pilot1"))
+        self.client.force_authenticate(manager("pilot1"))
         with self.settings(UDL_EFB_TOKEN="secret-token-xyz", UDL_BASE_URL="http://portal:8000"):
             body = self.client.get("/api/integration/status/").content.decode()
         self.assertNotIn("secret-token-xyz", body)
         self.assertNotIn("portal:8000", body)
 
     def test_disabled_integration(self):
-        self.client.force_authenticate(make_user("pilot1"))
+        self.client.force_authenticate(manager("pilot1"))
         with self.settings(UDL_INTEGRATION_ENABLED=False):
             self.assertEqual(self.client.get("/api/integration/packages/").status_code, 403)
 
@@ -272,7 +318,7 @@ class EndpointTests(TempStoreMixin, APITestCase):
         portal = FakePortal()
         portal.offer(12, 1, xml_package(1, "2026-07-15", download="user"), download="user")
         sync.run_cycle(portal)
-        self.client.force_authenticate(make_user("pilot1"))
+        self.client.force_authenticate(manager("pilot1"))
         listed = self.client.get("/api/integration/packages/").json()["packages"]
         self.assertEqual((listed[0]["status"], listed[0]["download"]), ("offered", "user"))
         with patch("udl_integration.sync.UdlClient", return_value=portal):
@@ -286,7 +332,7 @@ class EndpointTests(TempStoreMixin, APITestCase):
         portal = FakePortal()
         portal.event_pages = [([event(15, "scheduled"), event(15, "in_force", at="2026-12-01T06:00:00Z")], "n")]
         sync.poll_events(portal)
-        self.client.force_authenticate(make_user("pilot1"))
+        self.client.force_authenticate(manager("pilot1"))
         events = self.client.get("/api/integration/events/").json()["events"]
         self.assertEqual([e["type"] for e in events], ["in_force", "scheduled"])
         after = self.client.get(f"/api/integration/events/?after={events[1]['localId']}").json()["events"]
