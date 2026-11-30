@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DocumentLibraryResponse, DocumentRevision } from "../types/api";
-import { deriveStatuses, revisionsToKeep, todayUtc, withStatusesFor } from "./revisionStatus";
+import { deriveStatuses, revisionsToKeep, revisionToday, withStatusesFor } from "./revisionStatus";
 
 const saved = new Map<string, unknown>();
 vi.mock("./offlineStore", () => ({
@@ -87,8 +87,11 @@ describe("revision status on the device", () => {
     expect(revisionsToKeep(library).map(({ revision }) => revision.revision)).toEqual([2, 3]);
   });
 
-  it("works out today in UTC", () => {
-    expect(todayUtc(new Date("2026-11-20T23:30:00-06:00"))).toBe("2026-11-21");
+  it("works out today in America/Chicago, where effective dates change", () => {
+    // 23:30 in Chicago is already the next day in UTC: the date stays Chicago's.
+    expect(revisionToday(new Date("2026-11-20T23:30:00-06:00"))).toBe("2026-11-20");
+    expect(revisionToday(new Date("2026-12-01T06:00:00Z"))).toBe("2026-12-01");
+    expect(revisionToday(new Date("2026-12-01T05:59:00Z"))).toBe("2026-11-30");
   });
 });
 

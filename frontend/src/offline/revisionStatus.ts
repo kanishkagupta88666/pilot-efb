@@ -2,17 +2,27 @@
  * Revision status worked out on the device, for when the library comes from
  * the saved copy and the server cannot be asked.
  *
- * Same rule and clock as the server (backend/documents/revision_status.py,
- * TIME_ZONE = "UTC"): a revision whose effective date is after today (UTC) is
- * upcoming; of the rest, the one with the latest effective date (then the
+ * Same rule and clock as the server (backend/documents/revision_status.py):
+ * effective dates change at midnight America/Chicago (Team A integration
+ * specification v1.0, sections 5.2 and 6). A revision whose effective date is
+ * after today (Chicago) is upcoming; of the rest, the one with the latest effective date (then the
  * highest number) is current, and the others are superseded. So a saved
  * revision that reaches its effective date while the iPad is offline becomes
  * current, and the one it replaces is marked superseded.
  */
 import type { DocumentLibraryResponse, DocumentRevision, RevisionStatus } from "../types/api";
 
-export function todayUtc(now: Date = new Date()): string {
-  return now.toISOString().slice(0, 10);
+export const REVISION_TIME_ZONE = "America/Chicago";
+
+/** Today's date (YYYY-MM-DD) where effective dates change. */
+export function revisionToday(now: Date = new Date()): string {
+  // en-CA formats as YYYY-MM-DD.
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: REVISION_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
 }
 
 export function deriveStatuses(
@@ -40,7 +50,7 @@ export function deriveStatuses(
 /** The saved library with every status recomputed for today. */
 export function withStatusesFor(
   library: DocumentLibraryResponse,
-  today: string = todayUtc(),
+  today: string = revisionToday(),
 ): DocumentLibraryResponse {
   return {
     ...library,
