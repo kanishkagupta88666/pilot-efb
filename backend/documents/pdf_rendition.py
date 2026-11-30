@@ -27,6 +27,14 @@ PDF_ONLY_ROOTS = (
 )
 
 
+def _allowed_pdf_roots() -> tuple[Path, ...]:
+    """PDF-only folders plus the admin portal package store's PDF folder."""
+    from django.conf import settings
+
+    store = getattr(settings, "UDL_STORE_DIR", "")
+    return PDF_ONLY_ROOTS + (((Path(store) / "pdf").resolve(),) if store else ())
+
+
 class PdfNotAvailableError(LookupError):
     """The revision has no PDF rendition in the manifest."""
 
@@ -51,7 +59,7 @@ def version_pdf_path(version: DocumentVersion) -> Path:
     stored = (version.metadata or {}).get("pdf")
     if stored:
         path = (PROJECT_ROOT / stored).resolve()
-        if path.parent in PDF_ONLY_ROOTS and path.suffix.lower() == ".pdf" and path.is_file():
+        if path.parent in _allowed_pdf_roots() and path.suffix.lower() == ".pdf" and path.is_file():
             return path
         raise PdfNotAvailableError(f"{version} has no readable PDF.")
     return pdf_path(version.document_id, version.revision)

@@ -19,6 +19,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "rest_framework.authtoken",
     "documents",
+    "udl_integration",
 ]
 
 MIDDLEWARE = [
@@ -104,3 +105,23 @@ def _flag(name: str) -> bool:
 EFB_AUTHORING_ENABLED = _flag("EFB_AUTHORING_ENABLED")
 EFB_ANNOTATION_SYNC_ENABLED = _flag("EFB_ANNOTATION_SYNC_ENABLED")
 EFB_DEVICE_AUDIT_ENABLED = _flag("EFB_DEVICE_AUDIT_ENABLED")
+
+
+# Admin portal (Team A) integration: see docs/team-a-integration.md.
+# The consumer token is a server-side secret: never commit it, never send it
+# to the browser, never log it.
+UDL_INTEGRATION_ENABLED = _flag("UDL_INTEGRATION_ENABLED")
+UDL_BASE_URL = os.environ.get("UDL_BASE_URL", "").strip().rstrip("/")
+UDL_EFB_TOKEN = os.environ.get("UDL_EFB_TOKEN", "").strip()
+UDL_REQUEST_TIMEOUT = float(os.environ.get("UDL_REQUEST_TIMEOUT", "30"))
+UDL_DOWNLOAD_TIMEOUT = float(os.environ.get("UDL_DOWNLOAD_TIMEOUT", "300"))
+UDL_POLL_INTERVAL = int(os.environ.get("UDL_POLL_INTERVAL", "45"))
+UDL_MAX_RETRIES = int(os.environ.get("UDL_MAX_RETRIES", "3"))
+UDL_MAX_PACKAGE_BYTES = int(os.environ.get("UDL_MAX_PACKAGE_BYTES", str(64 * 1024 * 1024)))
+UDL_MAX_UNCOMPRESSED_BYTES = int(os.environ.get("UDL_MAX_UNCOMPRESSED_BYTES", str(256 * 1024 * 1024)))
+UDL_MAX_INSTALL_ATTEMPTS = int(os.environ.get("UDL_MAX_INSTALL_ATTEMPTS", "5"))
+# Installed package files. Must be inside the project folder (the PDF reader
+# only serves files from known folders under it).
+UDL_STORE_DIR = os.environ.get("UDL_STORE_DIR", str(BASE_DIR / "udl_store"))
+# Effective dates change at midnight in this zone (integration spec 5.2, 6).
+EFB_REVISION_TIME_ZONE = os.environ.get("EFB_REVISION_TIME_ZONE", "America/Chicago")
