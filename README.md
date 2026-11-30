@@ -180,7 +180,7 @@ EFB_ANNOTATION_SYNC_ENABLED=1 EFB_DEVICE_AUDIT_ENABLED=1 python backend/manage.p
 - Reading needs a signed-in account. Who sees which manual and revision is decided on the server; see [docs/ACCESS_CONTROL.md](docs/ACCESS_CONTROL.md).
 - To use PostgreSQL instead, export `POSTGRES_DB` (with `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT`) or `DATABASE_URL` before these commands. Without them the backend uses SQLite. Setup steps are in [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md).
 - `ingest_xml` loads one manual revision. Add `--replace` to re-ingest a revision that is already stored.
-- The admin portal (Team A) importer is off unless `UDL_INTEGRATION_ENABLED=1`; see [docs/team-a-integration.md](docs/team-a-integration.md). Never commit its token.
+- The admin portal (Team A) connection, including forms and release alerts, is off unless `UDL_INTEGRATION_ENABLED=1` with `UDL_BASE_URL` and `UDL_EFB_TOKEN` set; see [docs/team-a-live-runbook.md](docs/team-a-live-runbook.md). Never commit or share the token.
 - Run the backend tests with `(cd backend && python manage.py test)`. Run from the repository root without `cd`, Django finds no tests.
 
 ### Frontend
@@ -275,9 +275,10 @@ Results on the final integration branch, 30 November 2026 (macOS, Python 3.14):
 
 | Suite | Command | Result |
 |---|---|---|
-| Backend | `cd backend && python manage.py test` | 372 tests passed |
-| Frontend unit | `npm test` | 124 tests passed |
-| Browser | `npm run test:e2e` | 38 tests passed |
+| Backend, SQLite and PostgreSQL | `cd backend && python manage.py test` | 419 tests passed on each |
+| Frontend unit | `npm test` | 138 tests passed |
+| Browser, regression | `npm run test:e2e` | 38 tests passed |
+| Browser, signed in (includes forms, against a stand-in portal) | `npx playwright test --config playwright.auth.config.ts` | 14 tests passed |
 | Type check | `npx tsc -b` | No errors |
 | Production build | `npm run build` | Succeeded |
 | Django checks | `manage.py check`, `manage.py makemigrations --check` | No issues, no missing migrations |
