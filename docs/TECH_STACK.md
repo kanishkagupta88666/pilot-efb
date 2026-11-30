@@ -53,7 +53,7 @@ The Team A client (`backend/udl_integration/client.py`) uses the Python standard
 | Tool | Purpose |
 |---|---|
 | Git and GitHub | Version control and pull requests |
-| GitHub Actions | `backend-tests.yml` (SQLite and PostgreSQL jobs) and `browser-tests.yml` (frontend type check, unit tests and build; both Playwright suites) |
+| GitHub Actions | `backend-tests.yml` (SQLite and PostgreSQL jobs) and `browser-tests.yml` (frontend type check, unit tests and build; both Playwright suites). Triggered by pull requests, pushes to `main` (and `integration/**` for browser tests) and manually |
 | npm | Frontend dependencies (`package-lock.json`) |
 | pip and venv | Backend dependencies |
 

@@ -730,6 +730,8 @@ cd frontend && npm run test:e2e            # browser regression; uses ports 8100
 cd frontend && npx playwright test --config playwright.auth.config.ts   # signed-in workflows; ports 8102, 5203, 8199
 ```
 
+**Continuous integration.** `.github/workflows/backend-tests.yml` runs the backend suite on SQLite and on PostgreSQL 17; `.github/workflows/browser-tests.yml` runs the frontend type check, unit tests and build, then both Playwright suites. Both run on pull requests and on pushes to `main` that touch the code they test, the browser workflow also on pushes to `integration/**` branches, and both can be started by hand from the Actions tab (`workflow_dispatch`).
+
 Set `E2E_PYTHON` to the back end's virtual-environment interpreter if `python3` is not it. The browser tests start their own servers with a throwaway database and use the installed Chrome; set `E2E_CHANNEL=` to use Playwright's Chromium instead.
 
 **Coverage**
