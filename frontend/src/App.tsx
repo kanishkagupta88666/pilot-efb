@@ -1,3 +1,4 @@
+import { FormPage, FormsListPage } from "./components/FormsPage";
 import { useEffect } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { AnnotationProvider } from "./annotations/annotations";
@@ -26,6 +27,8 @@ export function AppRoutes() {
         <Route path="/open" element={<OpenNodeRoute />} />
         <Route path="/compare/:docId" element={<ComparePage />} />
         <Route path="/search" element={<SearchPage />} />
+        <Route path="/forms" element={<FormsListPage />} />
+        <Route path="/forms/:formId" element={<FormPage />} />
         <Route path="/author/:docId" element={<AuthorPage />} />
         <Route path="/audit" element={<AuditPage />} />
         <Route path="/reader/:docId/:revision" element={<Reader />} />

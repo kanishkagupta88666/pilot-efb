@@ -150,6 +150,7 @@ function LibraryFrame({
   return (
     <main className="library-page">
       <TopBar title="Library">
+        {AUTH_ENABLED && readSession() && DATA_SOURCE === "api" && <Link className="button button--secondary" to="/forms">Forms</Link>}
         {(!AUTH_ENABLED || !readSession()) && <Link className="button button--secondary" to="/sign-in">Sign in</Link>}
       </TopBar>
       <div className="library-body">

@@ -84,7 +84,9 @@ export function AdminPortalReleases({ onInstalled }: { onInstalled?: () => void 
       setMessage(
         response.ok
           ? `${entry.docId} ${entry.label || `Rev ${entry.revision}`} is now in your library.`
-          : response.status === 503
+          : response.status === 409
+            ? "The library is updating from the admin portal. Try again in a minute."
+            : response.status === 503
             ? "The admin portal could not be reached. Try again later."
             : `${entry.docId} could not be installed. Try again later.`,
       );
