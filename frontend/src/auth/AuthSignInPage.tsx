@@ -11,6 +11,7 @@ import { setProfile } from '../utils/deviceIdentity';
 import { login } from './client';
 import { mockTransport } from './mock';
 import { clearSession, isExpired, readSession, safeReturnPath, saveSession } from './session';
+import { profileName, roleLabel } from './profile';
 import '../styles.css';
 export function AuthSignInPage({ standalone = false }: { standalone?: boolean }) {
   const navigate = useNavigate();
@@ -26,8 +27,8 @@ export function AuthSignInPage({ standalone = false }: { standalone?: boolean })
 
     {error && <p className="auth-error" role="alert">{error}</p>}
     {session && <section className="auth-profile" aria-label="Signed-in account">
-      <div className="auth-profile-heading"><span className="auth-avatar"><PersonIcon /></span><div><span className="auth-eyebrow">SIGNED IN AS</span><h2>{session.user.displayName}</h2></div><span className="auth-session-badge">{isExpired(session) ? 'Expired' : 'Signed in'}</span></div>
-      <dl className="auth-profile-details"><div><dt>Employee ID</dt><dd>{session.user.employeeId}</dd></div><div><dt>Role</dt><dd className="auth-role">{session.user.role}</dd></div><div><dt>Fleet</dt><dd>{session.user.fleet}</dd></div></dl>
+      <div className="auth-profile-heading"><span className="auth-avatar"><PersonIcon /></span><div><span className="auth-eyebrow">SIGNED IN AS</span><h2>{profileName(session.user)}</h2></div><span className="auth-session-badge">{isExpired(session) ? 'Expired' : 'Signed in'}</span></div>
+      <dl className="auth-profile-details"><div><dt>Employee ID</dt><dd>{session.user.employeeId}</dd></div><div><dt>Role</dt><dd className="auth-role">{roleLabel(session.user.role)}</dd></div><div><dt>Fleet</dt><dd>{session.user.fleet}</dd></div></dl>
       {isExpired(session) && <p>Sign in to keep updates. Saved manuals remain available.</p>}
     </section>}
     <dialog className="auth-signout-dialog" ref={dialogRef} onCancel={() => setSignOutOpen(false)} onClose={() => setSignOutOpen(false)}>
