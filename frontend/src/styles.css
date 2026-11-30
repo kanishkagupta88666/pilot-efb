@@ -755,6 +755,16 @@ time,
   font-weight: 700;
 }
 
+.library-hero__welcome {
+  margin: 0.3rem 0 0;
+  color: var(--ink);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
 .library-hero h1 {
   margin: 0.3rem 0 0;
   color: var(--ink);
