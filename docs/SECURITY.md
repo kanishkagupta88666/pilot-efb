@@ -1,67 +1,55 @@
-# Security notes
+# Security
 
-Pilot EFB serves synthetic manuals, so **reading the manuals is open**. Anything
-that **changes data** is closed by default and needs a real account, and so
-does **reading the audit log**, which names people and what they did.
+How Pilot EFB protects data in this prototype, and where its limits are. Access rules are detailed in [ACCESS_CONTROL.md](ACCESS_CONTROL.md).
 
-## What is protected
+## Authentication
 
-| Endpoint | Setting that turns it on | Who may use it once on |
+- `POST /api/auth/login/` checks a password against the prototype accounts file (`EFB_ACCOUNTS_FILE`), which stores Django password hashes and is ignored by Git.
+- The response is a token signed with Django's signing framework (salted, with the account ID), valid for `EFB_SESSION_DAYS`.
+- Every other endpoint, except `/api/health/`, needs `Authorization: Token <token>`. Django REST Framework tokens issued with `manage.py drf_create_token` are also accepted, for scripts.
+- Only that header counts. Session cookies, `X-EFB-*` headers and names in request bodies are never treated as identity, so a page on the same origin cannot act for a user, and CSRF does not apply.
+
+## Authorization
+
+- **Reading** always needs sign-in in a normal installation; there is no environment variable to turn that off. Only the browser-test settings open reading.
+- Every read checks fleet, role and revision access in `backend/documents/access.py`. A document or revision the account may not read answers as not found.
+- **Writing** is off unless enabled, and then needs the right account:
+
+| Endpoint | Enabled by | Who may use it |
 |---|---|---|
-| `/api/documents/<id>/draft/...` (create, edit, discard a draft; read a draft) | `EFB_AUTHORING_ENABLED` | Token for an account with the draft permissions |
-| `/api/documents/<id>/draft/publish/` | `EFB_AUTHORING_ENABLED` | The same, plus permission to add a document version |
-| `POST /api/annotations/sync/` | `EFB_ANNOTATION_SYNC_ENABLED` | Any token; the owner is the token's account |
-| `POST /api/audit/events/` | `EFB_DEVICE_AUDIT_ENABLED` | Any token; the actor is the token's account |
-| `GET /api/audit/events/`, `GET /api/audit/verify/` | none (always on) | Token for an account with `documents.view_auditevent` |
+| `POST /api/annotations/sync/` | `EFB_ANNOTATION_SYNC_ENABLED` | Any signed-in account; owner is the token's account; only manuals it may read |
+| `POST /api/audit/events/` | `EFB_DEVICE_AUDIT_ENABLED` | Any signed-in account; actor is the token's account |
+| `GET /api/audit/events/`, `GET /api/audit/verify/` | Always on | Administrators |
+| `/api/documents/{docId}/draft/...` | `EFB_AUTHORING_ENABLED` | Administrators |
+| `/api/integration/...` | `UDL_INTEGRATION_ENABLED` | Signed-in accounts, filtered by fleet |
 
-Every setting is off unless its environment variable is `1`, `true`, `yes` or
-`on`. With a feature off, its endpoints answer `403 FEATURE_DISABLED` to
-everyone, including administrators. With it on, a request with no token or a
-wrong token gets `401 AUTHENTICATION_REQUIRED`, and an account without the
-needed permission gets `403 FORBIDDEN`. The audit log has no on/off setting.
+With a feature off, its endpoints answer `403 FEATURE_DISABLED`. Without a valid token: `401 AUTHENTICATION_REQUIRED`. Without permission: `403 FORBIDDEN`.
 
-These stay open: the `GET` endpoints for documents, search and PDF, and
-`POST .../annotation-status/`, which stores nothing.
+## Secrets
 
-## What is not accepted as proof of identity
+- The Team A consumer token (`UDL_EFB_TOKEN`) lives only in the server's environment. It is sent only server to server, is never returned by an endpoint or sent to the browser, and is not logged.
+- `backend/.env`, other `.env` variants, databases, the accounts file and installed packages are ignored by Git. `backend/.env.example` holds placeholders only.
 
-- The `X-EFB-Actor` and `X-EFB-Role` headers, and an `owner` or `actor` field in
-  a request body. They are ignored; the account behind the token is recorded.
-- A Django session cookie. Only the `Authorization: Token ...` header counts, so
-  a page opened from the same origin cannot write by itself.
-- Anything stored in the browser, such as the name typed on the sign-in page.
-  That page is a stub and grants nothing.
+## Data handling
 
-## Enabling a write feature for a trial
+- **XML** is parsed with external entities, DTDs and network access disabled.
+- **Release packages** are size-limited and checked entry by entry (no paths, links, encrypted or duplicate entries) before any file is used; every file must match its SHA-256 checksum.
+- **Audit events** are hash-chained, and `GET /api/audit/verify/` detects tampering.
+- **Unexpected errors** return a fixed message; details are logged on the server only.
 
-```sh
-python backend/manage.py migrate
-python backend/manage.py createsuperuser            # or create an account in /admin/
-python backend/manage.py drf_create_token <username>
-EFB_AUTHORING_ENABLED=1 python backend/manage.py runserver 127.0.0.1:8000
+## On the device
 
-curl -H "Authorization: Token <token>" -X POST http://127.0.0.1:8000/api/documents/FM-S200/draft/
-```
+- A different account signing in removes the previous account's saved manuals before the session starts.
+- Annotations are stored per account, and the last account's are hidden after sign-out.
+- Saved manuals stay readable after the session expires (emergency reading) until another account signs in.
 
-Roles are Django permissions (`documents.change_draft` and related for authors,
-`documents.add_documentversion` for publishing). They are recorded in the audit
-log as `author` or `administrator`, and `pilot` for any other account.
+## Limits of the prototype
 
-## Known limits
-
-- **The frontend does not send a token yet.** With the defaults, annotation sync
-  and device audit uploads are refused (403); highlights, notes and bookmarks
-  stay on the device. Authoring screens will show the refusal.
-- Tokens are shared secrets that do not expire, issued by hand. There is no
-  sign-in screen that issues them.
-- Roles are not the DMS roles (owner, reviewer, approver).
-- The reader's activity-log page (`/audit`) shows an error until the frontend sends a token.
-- Restart the server after changing a setting.
+- Accounts are local and static; there is no enterprise identity provider.
+- Tokens cannot be revoked before they expire. Sign-out discards the token on the device only.
+- SSI topics are marked, not restricted, and saved manuals are not encrypted on the device beyond the browser's own storage protection.
+- The development server is not a production deployment; HTTPS and a web server are needed for real use.
 
 ## Tests
 
-`backend/documents/test_security.py` covers every write route: refused when off,
-refused without a token (including with spoofed identity headers, a same-origin
-`Origin` and a logged-in session), and permission checks once on.
-`frontend/e2e/regression.e2e.ts` repeats the anonymous check against the running
-API.
+`backend/documents/test_security.py` and `test_access.py` cover refusals without a token, with spoofed identity, without permission and across fleets. `frontend/e2e-auth/` repeats the main checks against a running server.

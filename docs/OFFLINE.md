@@ -74,7 +74,7 @@ The database went from version 3 to version 4. The upgrade only adds the three n
 
 Without this endpoint, FM-S100 would take about 1,200 requests (one per topic). A test checks that every part is identical to what its own endpoint returns, because the device stores each part under that endpoint's path.
 
-This endpoint is an addition to the API. It is not yet in `contracts/provisional-contract.md` and needs the technical lead's approval there.
+This endpoint was added after `contracts/provisional-contract.md` was written; the contract is kept as historical reference. Like every read endpoint, it needs sign-in and returns only revisions the account may read.
 
 ## PDF controls
 
@@ -109,7 +109,7 @@ The browser tests build the app and serve it with `vite preview` on port 5201, b
 cd frontend && E2E_PYTHON=../backend/.venv/bin/python npm run test:e2e
 ```
 
-To try it by hand: run the backend, then `npx vite build && npx vite preview` in `frontend/` with `VITE_DATA_SOURCE=api`. Open the library and wait for "N revisions saved". Then switch the network off, or stop both servers, and reload.
+To try it by hand: run the backend, then `npx vite build && npx vite preview` in `frontend/` with `VITE_DATA_SOURCE=api VITE_AUTH_MODE=api`, and sign in. Open the library and wait for "N revisions saved". Then switch the network off, or stop both servers, and reload.
 
 ## Still to check on a real iPad
 

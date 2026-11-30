@@ -1,149 +1,64 @@
 # Project status
 
-A factual snapshot of what exists in the repository, based on the code on `main` after the read-only REST API (pull request #11) was merged.
-
-This page describes the code, not the plan. A feature counts as implemented only if working code and tests exist for it.
-
-## Summary
-
-| Area | State |
-|---|---|
-| Backend XML pipeline | Implemented and tested |
-| Backend database and ingestion | Implemented and tested on SQLite. PostgreSQL can be selected by environment variables but has not yet been run against a server |
-| Backend REST API | Three read-only document endpoints and a health check, implemented and tested |
-| Frontend reader | Implemented and tested against mock data |
-| Frontend-to-backend connection | Not implemented |
-| PDF, search, annotations, bookmarks, offline, authentication | Not implemented |
-
-## Delivery history
-
-| Pull request | Delivered |
-|---|---|
-| #1 | Project foundation and synthetic dataset |
-| #2 | XML inspection report (`docs/xml-inspection.md`) |
-| #3 | Provisional JSON contract (`contracts/`) |
-| #4 | XSD validation (Step 5A) |
-| #5 | Document library and XML reader prototype (frontend) |
-| #6 | Metadata extraction (Step 5B) |
-| #7 | Hierarchy extraction (Step 5C) |
-| #8 | Topic content extraction (Step 5D) |
-| #9 | Normalized document assembly (Step 5E) |
-| #10 | Validated database ingestion (Step 5F) |
-| #11 | Read-only document REST API (Step 5G) |
-
-"Step 5A" to "Step 5I" are milestone names from the project plan. They are not identifiers in the code: no module, function or command is named after a step. The mapping of each name to a module follows the build order in [PROJECT_RULES.md](PROJECT_RULES.md) (validation, metadata, hierarchy, block types, normalized JSON, database) and the order of the merges.
+Pilot EFB is a complete prototype, integrated on `main` (merge of pull request #21, 30 November 2026). This page summarizes what the application does, how it was validated and where its boundaries are. The README is the full technical introduction.
 
 ## Implemented
 
-### Backend
-
-- **XML validation** against the XSD with a parser that blocks external entities, DTDs and network access.
-- **Metadata extraction** with a consistency check between root attributes and `meta` values.
-- **Hierarchy extraction** of chapters, sections and topics in source order.
-- **Content extraction** for `para`, `note`, `caution`, `warning`, `list`, `table` and `checklist`, including inline cross-references and permanent checklist-item IDs.
-- **Cross-reference and duplicate-ID checks** at extraction time.
-- **Normalized assembly** into one payload with a separate ingestion report.
-- **Atomic ingestion** through `manage.py ingest_xml`, with duplicate protection, `--replace`, rollback on any failure and post-write tree validation.
-- **Data model** of `Document`, `DocumentVersion` and `DocumentNode` with six database constraints.
-- **REST API:** health, document library, navigation tree and topic content.
-- **Revision status** (`current`, `upcoming`, `superseded`) derived from effective dates on each request.
-- **Uniform JSON errors** with sanitized internal failures.
-- **121 automated tests.**
-
-All eight sample XML manuals were ingested successfully during verification. Automated tests exercise FM-S100 Rev 2 and small synthetic fixtures.
-
-### Frontend
-
-- **Document library page** with one card per revision.
-- **Reader page** with a toolbar, collapsible three-level outline and topic view.
-- **Renderers** for all seven supported block types.
-- **Interactive checklists** (in-memory only).
-- **Cross-reference links** that open the target topic.
-- **Deep links by permanent ID** through a `?nodeId=` query, with scroll and highlight.
-- **Responsive layout** with a navigation drawer on narrow screens and a sidebar on wide ones.
-- **10 automated tests.**
-
-Everything in the frontend list runs on mock data limited to one document, one revision and two topics.
-
-## In progress
-
-No partially built feature exists on `main`. Work that may exist on unmerged branches is not described here.
-
-## Planned, not implemented
-
-| Item | What is missing |
+| Area | Summary |
 |---|---|
-| Step 5H: deep-link resolver | No route or view for `resolve-node`. The contract proposes it; requesting it returns 404 |
-| Step 5I: live frontend integration | No API calls in the frontend; no loading or error states |
-| Revision status in the UI | The API provides it; the library does not show it |
-| PDF viewer | No viewer, no PDF library, no ID-to-PDF mapping |
-| Search | Nothing built. The project rule is that search must be non-generative |
-| Annotations | Nothing built. Test cases exist in `sample-data/revision-keys/annotation_test_cases_Rev1_to_Rev2.json` |
-| Bookmarks | Nothing built |
-| Revision comparison | Nothing built. Expected differences exist in `sample-data/revision-keys/` |
-| Offline/PWA | No service worker, web app manifest or offline storage |
-| Authentication | None. The API allows all requests |
-| PostgreSQL | Configured (psycopg 3.3.6, `POSTGRES_*` or `DATABASE_URL`) and covered by settings tests. Migrations, the test suite and ingestion are not yet verified on a PostgreSQL server |
-| Deployment | No production settings, hosting configuration or continuous integration |
+| Document processing | XSD validation, metadata, hierarchy and block extraction, normalized assembly, atomic ingestion; PDF outline mapping; PDF-only documents |
+| Reading | Library with revision status, structured reader, PDF view with navigation, zoom and find, cross-references, checklists |
+| Search and links | Keyword search with filters, online and offline; permanent-ID deep links, by revision or by date |
+| Revisions | Status from effective dates in America/Chicago; comparison per topic and per revision; alerts |
+| Annotations | Highlights, notes, bookmarks; carry-forward across revisions; server persistence; cross-device and offline sync |
+| Accounts and access | Prototype sign-in with signed sessions; pilot, management and administrator roles; fleet and revision access enforced on the server |
+| Offline | Installable PWA, service worker, saved revisions and PDFs, offline search, emergency reading, account isolation on shared devices |
+| Integration with Team A | Events, packages, validation, installation, delivery acknowledgment, file fallback, marking-only refresh, sync lock, forms, release alerts and user downloads |
+| Databases | SQLite by default; PostgreSQL by configuration |
 
-## Known limitations
+## Validation
 
-### Data and ingestion
+| Suite | Result |
+|---|---:|
+| Backend, SQLite | 419 passed |
+| Backend, PostgreSQL | 419 passed |
+| Frontend unit | 138 passed |
+| Playwright regression | 38 passed |
+| Playwright signed-in workflows | 14 passed |
+| TypeScript and production build | Passed |
+| Fresh clone of `main` following the README | Verified |
 
-- **`melItem` blocks are skipped.** They are reported during ingestion but not stored. Each of the 112 topics in MEL-S100 has one paragraph and one `melItem`, so those topics are served with the paragraph only and the MEL item itself is missing.
-- **Blocks are stored as JSON inside topics.** Paragraph, table, checklist and check IDs are preserved but cannot be looked up by a database query.
-- **List items and table cells are plain strings.** They carry no IDs, matching the XSD.
-- **One file per command.** There is no batch ingestion, and the XSD path cannot be changed from the command line.
-- **No removal command.** A stored revision can be replaced but not deleted through the tooling.
-- **Document title follows the last ingestion.** `Document.title` is overwritten each time any revision of that document is ingested. The API reads titles from each version's metadata, so responses are unaffected.
+The integration with Team A is validated against mocked responses, synthetic release packages and a stand-in portal. Browser tests run in desktop Chrome. Physical iPad testing ([IPAD_ACCEPTANCE_CHECKLIST.md](IPAD_ACCEPTANCE_CHECKLIST.md)) and validation against Team A's live system ([team-a-live-runbook.md](team-a-live-runbook.md)) are separate procedures.
 
-### API
+## Prototype boundaries
 
-- **Library order.** Documents are ordered by ID. The contract asks for source or manifest order, which is not stored; a code comment records this.
-- **No pagination.** The navigation endpoint returns the whole outline (1,283 nodes for FM-S100 Rev 2).
-- **No caching headers or rate limiting.**
-- **Open access.** Suitable for a local prototype only.
+- Accounts are local prototype accounts, not an enterprise identity provider. Sessions expire after `EFB_SESSION_DAYS` and cannot be revoked earlier.
+- SSI topics are marked, not restricted; see [ACCESS_CONTROL.md](ACCESS_CONTROL.md).
+- Reader acknowledgment is stored on the device.
+- `melItem` blocks in the MEL sample are skipped during ingestion.
+- The sample XSD refuses `compliance` and `ssi` attributes that Team A's specification permits in `content.xml`.
+- No production deployment, HTTPS or web server configuration is included.
 
-### Frontend
+## Delivery history
 
-- **Mock data only.**
-- **Checklist ticks are not saved.**
-- **No revision switcher** inside the reader.
-- **No real-device testing**, including iPad.
-- **No lint or formatting configuration.**
+| Pull request | Merged | Delivered |
+|---|---|---|
+| #1 | 8 Oct 2026 | Foundation and synthetic client data |
+| #2 | 8 Oct 2026 | XML inspection report |
+| #3 | 8 Oct 2026 | Provisional JSON contract |
+| #4 | 8 Oct 2026 | XSD validation |
+| #5 | 8 Oct 2026 | Document library and reader prototype |
+| #6 | 8 Oct 2026 | Metadata extraction |
+| #7 | 9 Oct 2026 | Hierarchy extraction |
+| #8 | 9 Oct 2026 | Topic content extraction |
+| #9 | 9 Oct 2026 | Normalized document assembly |
+| #10 | 9 Oct 2026 | Validated database ingestion |
+| #11 | 9 Oct 2026 | Read-only document REST API |
+| #12 | 10 Oct 2026 | Repository documentation |
+| #14 | 10 Oct 2026 | Permanent-ID deep-link resolver |
+| #15, #16 | 12–14 Oct 2026 | Frontend connected to the document API |
+| #18 | 30 Oct 2026 | Repository cleanup |
+| #20 | 30 Nov 2026 | Optional PostgreSQL support |
+| #21 | 30 Nov 2026 | Final integration: sign-in and access control, offline PWA, PDF, search, annotations and sync, revision comparison, checklists, Team A integration and forms |
 
-### Configuration
-
-- `backend/config/settings.py` hardcodes `DEBUG = True` and a placeholder secret key, and reads no environment variables. `backend/.env.example` is therefore unused.
-- The backend has no dependency lockfile, so installed versions can drift within the ranges in `backend/requirements.txt`.
-
-## Documentation that is out of date
-
-These files are owned or controlled elsewhere and were left unchanged.
-
-| File | Issue |
-|---|---|
-| `contracts/provisional-contract.md` | Marks every endpoint "PROPOSED, not implemented" and ends by saying no endpoint, parser, model or database is implemented. Three of its four endpoints now exist |
-| `contracts/provisional-contract.md` | Its error table lists `422 UNSUPPORTED_NODE_TYPE` (not implemented) and omits `NODE_NOT_A_TOPIC`, `NOT_FOUND`, `METHOD_NOT_ALLOWED` and `NOT_ACCEPTABLE` (implemented) |
-| `contracts/provisional-contract.md` | Describes revision `status` as illustrative and not date-based. The backend now derives it from dates |
-| `sample-data/README.md` | States that PDF outline entries are keyed to XML IDs. `docs/xml-inspection.md` found no such IDs in the inspected PDF |
-| `docs/xml-inspection.md` | Says it "does not implement XML ingestion" and refers to a future PostgreSQL schema. Accurate when written; ingestion has since been built on SQLite |
-
-## Remaining technical decisions
-
-Open questions recorded in the contract and the inspection report, plus those raised by the current code.
-
-1. **Block-level deep links.** How should the resolver find a paragraph or checklist item, given that blocks live inside topic JSON? Options include a lookup table of block IDs or searching the JSON.
-2. **Default revision.** What should happen when a link names no revision? The contract proposes the currently effective revision but marks this as not approved.
-3. **Time basis for "current".** Status uses the server's date in UTC. Whether that is the right clock for pilots in other time zones is undecided.
-4. **Chapter and section targets.** Should deep links to a chapter or section be supported? The topic endpoint currently answers `NODE_NOT_A_TOPIC`.
-5. **Inbound link format.** The external application's URL format is unknown. The frontend currently uses `/reader/{docId}/{revision}?nodeId={id}`.
-6. **PDF mapping.** Where does the mapping from permanent XML IDs to PDF locations come from? It is absent from the sample PDFs, manifest and revision keys.
-7. **PDF-only documents.** How should the two bulletins, which have no XML, be listed and opened?
-8. **`melItem` support.** Should MEL content be rendered, and in what JSON shape? Until then, should ingestion refuse a manual with skipped blocks unless explicitly allowed, instead of succeeding with a one-line notice?
-9. **Whitespace.** Block text is currently stored exactly as parsed. Whether to normalize it for display is unresolved in the contract.
-10. **Cross-document references.** The sample contains only in-document cross-references. Whether references between documents are expected is unknown.
-11. **Outline size.** Whether the full navigation tree should be paginated or loaded lazily.
-12. **Database.** Whether and when to move to PostgreSQL. The configuration exists; the first run of migrations, tests and ingestion on a PostgreSQL server is still to be done.
-13. **Contract status.** When the provisional contract should be updated to reflect the implemented API.
-14. **Production configuration.** How settings, secrets and the frontend's API location will be provided outside local development.
+Pull request #21 brought in the work of the team's branches through merge commits, so each contributor's commits keep their authorship. The merge log is in [INTEGRATION_TRACKER.md](INTEGRATION_TRACKER.md).
