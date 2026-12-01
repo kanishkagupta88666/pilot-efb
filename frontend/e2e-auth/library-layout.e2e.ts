@@ -86,7 +86,27 @@ for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1080]] as const)
       const cards = [...document.querySelectorAll(".summary-card")] as HTMLElement[];
       return {
         titleShare: rows[0].children[1].getBoundingClientRect().width / table.getBoundingClientRect().width,
-        maxRowHeight: Math.max(...rows.map((r) => r.getBoundingClientRect().height)),
+        // Font-independent: titles wrap to at most three lines, and no row is taller than its
+        // tallest cell content plus the cells' own vertical padding (no extra spacing).
+        maxTitleLines: Math.max(...rows.map((r) => {
+          const h = r.querySelector("h2") as HTMLElement;
+          return Math.round(h.getBoundingClientRect().height / parseFloat(getComputedStyle(h).lineHeight));
+        })),
+        maxExtraRowSpace: Math.max(...rows.map((r) => {
+          const cells = [...r.children] as HTMLElement[];
+          const content = Math.max(...cells.map((td) => {
+            const range = document.createRange();
+            range.selectNodeContents(td);
+            return range.getBoundingClientRect().height;
+          }));
+          const style = getComputedStyle(cells[0]);
+          const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+          return r.getBoundingClientRect().height - content - padding;
+        })),
+        cellPaddingY: (() => {
+          const style = getComputedStyle(rows[0].children[0]);
+          return parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+        })(),
         // The selected label must fit between the selector's padding (text is clipped silently otherwise).
         clippedSelects: ([...table.querySelectorAll("select")] as HTMLSelectElement[]).filter((s) => {
           const style = getComputedStyle(s);
@@ -104,7 +124,9 @@ for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1080]] as const)
       };
     });
     expect(m.titleShare).toBeGreaterThanOrEqual(0.28);
-    expect(m.maxRowHeight).toBeLessThanOrEqual(96);
+    expect(m.maxTitleLines).toBeLessThanOrEqual(3);
+    expect(m.maxExtraRowSpace).toBeLessThanOrEqual(2); // borders and rounding only
+    expect(m.cellPaddingY).toBeLessThanOrEqual(24); // compact rows: at most 0.7rem above and below
     expect(m.clippedSelects).toBe(0);
     expect(m.coverOverflow).toBe(0);
     expect(m.selectLefts).toBe(1); // revision selectors and single revisions line up
