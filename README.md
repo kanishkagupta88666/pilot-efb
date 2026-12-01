@@ -16,6 +16,11 @@ The platform lets pilots discover, open, navigate and work with structured XML a
 
 All manuals, fleets, procedures and accounts in this repository are **synthetic**: representative in structure and volume, and entirely fictional in content. Nothing here may be used for any operational purpose.
 
+> **Run the full integrated application (Team A + Pilot EFB) on your laptop:** see **[docs/integrated-setup/](docs/integrated-setup/README.md)**.
+> - [Quick start](docs/integrated-setup/PILOT-EFB-QUICK-START.md): Path 1 if you already run Pilot EFB.
+> - [Troubleshooting](docs/integrated-setup/PILOT-EFB-TROUBLESHOOTING-GUIDE.md): including "Forms are not available on this server".
+> - [Demo controller](docs/integrated-setup/demo-control/README.md): `./demo.sh start | status | verify | stop`.
+
 ## Final delivery status
 
 | Item | Status |
@@ -621,6 +626,8 @@ pilot-efb/
 
 ## Installation and local development
 
+This section installs Pilot EFB on its own (standalone operation). To run it connected to Team A's system, with forms, publication alerts and package delivery, follow [docs/integrated-setup/](docs/integrated-setup/README.md) instead.
+
 **Prerequisites:** Python 3.11 or newer (3.14 in development and CI), Node.js 20 or newer with npm (22 in CI), Git, and Google Chrome for the browser tests.
 
 **1. Clone**
@@ -706,7 +713,7 @@ Settings are read from environment variables; Django does not load `.env` files 
 
 **Standalone operation** is the default: no `UDL_*` variables. The application serves the synthetic data loaded with `ingest_xml` and `ingest_pdf`, and the forms page reports that forms are not available on the server.
 
-**Connected operation:** set `UDL_INTEGRATION_ENABLED=1`, `UDL_BASE_URL`, `UDL_EFB_TOKEN` and `UDL_POLL_INTERVAL=30`, start the back end, and run `python backend/manage.py udl_sync --loop` in another terminal. Enter the token with `read -rs UDL_EFB_TOKEN && export UDL_EFB_TOKEN`, so it is neither echoed nor kept in shell history. The procedure is in [docs/team-a-live-runbook.md](docs/team-a-live-runbook.md).
+**Connected operation:** set `UDL_INTEGRATION_ENABLED=1`, `UDL_BASE_URL`, `UDL_EFB_TOKEN` and `UDL_POLL_INTERVAL=30`, start the back end, and run `python backend/manage.py udl_sync --loop` in another terminal. Enter the token with `read -rs UDL_EFB_TOKEN && export UDL_EFB_TOKEN`, so it is neither echoed nor kept in shell history. The procedure is in [docs/team-a-live-runbook.md](docs/team-a-live-runbook.md); the complete local setup, with a controller that starts all six services, is in [docs/integrated-setup/](docs/integrated-setup/README.md).
 
 ## Application walkthrough
 
