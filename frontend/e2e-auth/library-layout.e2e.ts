@@ -87,7 +87,15 @@ for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1080]] as const)
       return {
         titleShare: rows[0].children[1].getBoundingClientRect().width / table.getBoundingClientRect().width,
         maxRowHeight: Math.max(...rows.map((r) => r.getBoundingClientRect().height)),
-        clippedSelects: [...table.querySelectorAll("select")].filter((s) => s.scrollWidth > s.clientWidth + 1).length,
+        // The selected label must fit between the selector's padding (text is clipped silently otherwise).
+        clippedSelects: ([...table.querySelectorAll("select")] as HTMLSelectElement[]).filter((s) => {
+          const style = getComputedStyle(s);
+          const context = document.createElement("canvas").getContext("2d")!;
+          context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const text = context.measureText(s.selectedOptions[0]?.textContent ?? "").width;
+          return text > s.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        }).length,
+        coverOverflow: ([...table.querySelectorAll(".doc-cover")] as HTMLElement[]).filter((c) => c.scrollWidth > c.clientWidth + 1).length,
         selectLefts: new Set([...table.querySelectorAll("select, .revision-name")].map(left)).size,
         dateLefts: new Set(rows.map((r) => left(r.children[4].querySelector("time")!))).size,
         openWidths: new Set([...table.querySelectorAll(".document-table__open a")].map((a) => Math.round(a.getBoundingClientRect().width))).size,
@@ -98,6 +106,7 @@ for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1080]] as const)
     expect(m.titleShare).toBeGreaterThanOrEqual(0.28);
     expect(m.maxRowHeight).toBeLessThanOrEqual(96);
     expect(m.clippedSelects).toBe(0);
+    expect(m.coverOverflow).toBe(0);
     expect(m.selectLefts).toBe(1); // revision selectors and single revisions line up
     expect(m.dateLefts).toBe(1);
     expect(m.openWidths).toBe(1);

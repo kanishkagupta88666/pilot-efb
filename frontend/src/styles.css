@@ -630,7 +630,7 @@ time,
 }
 
 .document-table th {
-  padding: 0.65rem 1rem;
+  padding: 0.65rem 0.85rem;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
   background: var(--soft-surface);
@@ -641,7 +641,7 @@ time,
 }
 
 .document-table td {
-  padding: 0.7rem 1rem;
+  padding: 0.7rem 0.85rem;
   border-bottom: 1px solid var(--line);
   color: var(--ink-2);
   font-size: var(--text-sm);
@@ -701,18 +701,19 @@ time,
 }
 
 .document-table .doc-cover {
-  width: 2.25rem;
-  height: 2.8rem;
-  padding-bottom: 0.35rem;
+  width: 2.5rem;
+  height: 3rem;
+  padding-bottom: 0.4rem;
   font-size: var(--text-xs);
 }
 
 .document-table .doc-cover--long {
-  font-size: 0.5rem;
+  font-size: 0.45rem;
+  letter-spacing: -0.04em;
 }
 
 .document-table .revision-selector select {
-  width: 12.5rem;
+  width: 13.75rem;
   min-height: 2.1rem;
   padding: 0 1.75rem 0 0.6rem;
   font-size: var(--text-sm);
@@ -720,7 +721,7 @@ time,
 
 .document-table .revision-name {
   display: inline-block;
-  padding-left: calc(0.6rem + 1px);
+  padding-left: calc(0.6rem + 5px); /* lines up with the text inside a selector */
   color: var(--ink);
 }
 
