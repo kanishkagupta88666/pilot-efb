@@ -1,4 +1,3 @@
-import { revisionName } from "./RevisionSelector";
 import type { DocumentSummary } from "../types/api";
 import { formatDate } from "../utils/formatDate";
 import { BookIcon, CalendarIcon, CheckIcon } from "./Icons";
@@ -34,8 +33,9 @@ export function LibraryHero() {
   return (
     <header className="library-hero">
       <div className="library-hero__text">
-        <p className="library-hero__greeting">{greeting(new Date().getHours())}</p>
-        {AUTH_ENABLED && user && <p className="library-hero__welcome">{welcomeMessage(user)}</p>}
+        <p className="library-hero__greeting">
+          {AUTH_ENABLED && user ? welcomeMessage(user) : greeting(new Date().getHours())}
+        </p>
         <h1>Document library</h1>
         <p className="library-hero__intro">Choose a manual revision to read.</p>
       </div>
@@ -81,11 +81,11 @@ export function LibrarySummary({ documents }: { documents: DocumentSummary[] }) 
           <p className="summary-card__label">Next revision</p>
           {next ? (
             <>
-              <p className="summary-card__value summary-card__value--mono">
-                {next.document.id} · {revisionName(next.revision)}
+              <p className="summary-card__value">
+                {next.document.id} · Rev {next.revision.revision}
               </p>
               <p className="summary-card__hint">
-                Takes effect {formatDate(next.revision.effectiveDate)}
+                Effective {formatDate(next.revision.effectiveDate)}
               </p>
             </>
           ) : (

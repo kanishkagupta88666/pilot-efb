@@ -40,7 +40,8 @@ describe("document library", () => {
     expect(screen.getByText("1 Jul 2026")).toBeTruthy();
     expect(screen.getByText("15 Jul 2026")).toBeTruthy();
     expect(screen.getByText("FM", { selector: ".doc-cover" })).toBeTruthy();
-    expect(screen.getByText("2", { selector: "td" })).toBeTruthy();
+    // A single revision shows its revision name, aligned with the revision selectors.
+    expect(screen.getByText("Rev 2", { selector: ".revision-name" })).toBeTruthy();
     expect(screen.queryByText("FM-S200")).toBeNull();
   });
 
