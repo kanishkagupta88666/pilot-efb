@@ -16,6 +16,19 @@ The platform lets pilots discover, open, navigate and work with structured XML a
 
 All manuals, fleets, procedures and accounts in this repository are **synthetic**: representative in structure and volume, and entirely fictional in content. Nothing here may be used for any operational purpose.
 
+## Final delivery status
+
+| Item | Status |
+|---|---|
+| Final validated application commit | `main` at `7842413` (pull requests #21–#25 merged; feature freeze from 30 November 2026) |
+| Live integration | **14 of 14** formal acceptance tests passed against Team A's running system (`add/fixes`, `23e6090`) |
+| Automated tests | 644 distinct test cases, 1,069 cumulative executions across the reported validation runs ([details](#testing-and-validation)) |
+| Demonstration | Six services (Team A database, back end and admin portal; Pilot EFB back end, polling and app) run detached on one computer, independent of any terminal window |
+| Physical iPad | Basic compatibility reported; the full device acceptance checklist has not been completed |
+| Final documentation | [docs/final-delivery/](docs/final-delivery/README.md): demonstration guide, technical handover and access guide, development change log |
+
+This is an academic prototype with synthetic data. It is not production-ready.
+
 ## Contents
 
 1. [Business problem](#business-problem)
@@ -124,8 +137,16 @@ Annotations are made in the structured reading view. That view covers XML manual
 - **Emergency access.** Saved manuals stay readable when a session expires.
 - **Account isolation.** Saved manuals belong to the account that saved them and are removed when a different account signs in.
 
+**Known limitation: offline saving after sign-in.** Automatic saving starts on a page load after sign-in, not immediately after the in-app sign-in. Before going offline:
+1. Sign in.
+2. Reload the library once, or press **Check for updates**.
+3. Wait for "N revisions saved". It took about a minute for 10 revisions.
+
 ### User experience
 
+- **Personalized greeting.** The library welcomes the signed-in account: "Welcome, Pilot 100", "Welcome, Pilot 200", "Welcome, Management" or "Welcome, Administrator".
+- **Responsive document library.** On desktop and iPad landscape, a compact table keeps titles to at most two lines. Below 1100 px (iPad portrait), each document takes two lines: the title and Open, then revision, dates and status, each labelled.
+- **Revision selection and summary cards.** Revision selectors share one width and show full labels such as "15 JUL 2026 (Rev 2)". The three summary cards have equal height, and Next revision shows the document and revision with its effective date.
 - iPad-oriented responsive layout for portrait and landscape.
 - Collapsible contents and annotation panels.
 - Touch-sized controls.
@@ -690,7 +711,7 @@ Settings are read from environment variables; Django does not load `.env` files 
 ## Application walkthrough
 
 1. **Sign in** with a prototype account. The fleet 1 pilot (P-100) and the fleet 2 pilot (P-200) see different libraries.
-2. **Open the library.** Each manual is listed with its revision, dates and status. Indicators show what is saved on the device, and the Checklists section lists checklists by phase.
+2. **Open the library.** The library welcomes the account by name. Each manual is listed with its revision, dates and status. Indicators show what is saved on the device, and the Checklists section lists checklists by phase.
 3. **Select a manual and revision.** The current revision opens by default; an upcoming one can be chosen from the revision selector.
 4. **Navigate** the contents tree by chapter, section and topic. "On this page" jumps to the notes, cautions, warnings, tables and checklists in the topic.
 5. **Search** for operational content, for example "anti-ice", and narrow by document type or content type. A result opens at its paragraph.
@@ -698,7 +719,7 @@ Settings are read from environment variables; Django does not load `.env` files 
 7. **Follow a deep link** such as `/open?doc=FM-S100&node=fm100-t1193`, which opens topic 01.10.1, "New Sample Topic: Engine Anti-Ice".
 8. **Annotate.** Select words to highlight them or add a note, or bookmark the place. The annotation appears on the pilot's other devices.
 9. **Use a checklist.** Tick items, follow progress and reset.
-10. **Read offline.** Manuals are saved automatically ("N revisions saved"). With the network off, the app starts, opens saved manuals and PDFs, searches them and accepts new notes.
+10. **Read offline.** Manuals are saved automatically ("N revisions saved"); after signing in, reload once or press **Check for updates** first. With the network off, the app starts, opens saved manuals and PDFs, searches them and accepts new notes.
 11. **Reconnect.** Notes written offline sync, and new revisions are downloaded.
 12. **Receive a publication alert.** When Team A publishes a revision, it appears under New releases; a revision released for user download has a Download button.
 13. **Open the new revision.** It appears in the library with its status. Annotations carry forward: unchanged ones in place, changed ones flagged, moved ones followed, removed ones listed for a decision.
@@ -706,21 +727,21 @@ Settings are read from environment variables; Django does not load `.env` files 
 
 ## Testing and validation
 
-Results for the live-integration code (`main` plus the two integration fixes on `integration/team-a-live`), run on 30 November 2026:
+Final verified test inventory for the delivered application (final validated commit `7842413`), from the validation runs reported on 30 November 2026:
 
 | Test suite | Result |
 |---|---:|
 | Backend — SQLite | 425 passed |
 | Backend — PostgreSQL | 425 passed |
-| Frontend unit tests | 138 passed |
+| Frontend unit tests | 153 passed |
 | Playwright regression | 38 passed |
-| Playwright signed-in workflows | 14 passed |
+| Playwright signed-in workflows | 28 passed |
 | TypeScript validation | Passed |
 | Production build | Passed |
 | GitHub Actions CI | Passed |
 | Live Team A acceptance tests | 14 of 14 passed |
 
-The backend suite runs on both database engines. That makes **615 distinct test cases** (425 + 138 + 38 + 14) and **1,040 test executions** across the five suite runs.
+The backend suite runs on both database engines. That makes **644 distinct automated test cases** (425 + 153 + 38 + 28) and **1,069 cumulative suite executions** across the reported validation runs. These figures add up the latest reported result of each suite; they are not a single test run against the final commit. GitHub Actions on `7842413` ran the checks that apply to its frontend-only change (`frontend` and `playwright`), and both passed; the backend checks last ran on the earlier merges.
 
 **Live integration acceptance**
 
@@ -813,6 +834,7 @@ Set `E2E_PYTHON` to the back end's virtual-environment interpreter if `python3` 
 | Team A integration adapter | [docs/team-a-integration.md](docs/team-a-integration.md) |
 | Team A live integration runbook and acceptance tests | [docs/team-a-live-runbook.md](docs/team-a-live-runbook.md) |
 | Integrated demonstration setup (both systems) | [docs/DEMO_RUNBOOK.md](docs/DEMO_RUNBOOK.md) |
+| Final delivery: demonstration guide, technical handover, development change log | [docs/final-delivery/](docs/final-delivery/README.md) |
 | Physical iPad test procedure | [docs/IPAD_ACCEPTANCE_CHECKLIST.md](docs/IPAD_ACCEPTANCE_CHECKLIST.md) |
 | Project status and delivery history | [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) |
 | Engineering rules | [docs/PROJECT_RULES.md](docs/PROJECT_RULES.md) |
