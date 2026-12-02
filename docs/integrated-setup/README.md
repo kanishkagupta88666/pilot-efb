@@ -23,7 +23,7 @@ All data and accounts are synthetic.
 | | Repository | Branch | Verified commit |
 |---|---|---|---|
 | Team B | https://github.com/kanishkagupta88666/pilot-efb | `main` | `65eab9b93975a465f7d66d4667d67a62ee9ab958` (later `main` commits are fine) |
-| Team A | https://github.com/manojkmohan5/Pilot-DMS (private; Team B members have read access) | `add/fixes` | **`23e6090df07437d0ac878bf98a684ccc9afba016`**, pinned |
+| Team A | <Team A repository URL (private; ask Team A)> (private; Team B members have read access) | `add/fixes` | **`23e6090df07437d0ac878bf98a684ccc9afba016`**, pinned |
 
 About the Team A version:
 
