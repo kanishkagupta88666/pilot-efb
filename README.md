@@ -21,6 +21,8 @@ All manuals, fleets, procedures and accounts in this repository are **synthetic*
 > - [Troubleshooting](docs/integrated-setup/PILOT-EFB-TROUBLESHOOTING-GUIDE.md): including "Forms are not available on this server".
 > - [Demo controller](docs/integrated-setup/demo-control/README.md): `./demo.sh start | status | verify | stop`.
 
+> **Relationship to the unified application.** Team A publishes a unified build that runs United Document Library and Pilot EFB together, with an automatic consumer-key handoff and a front page. This repository stays the independent Team B deliverable. See [docs/INTEGRATION_GUIDE.md](docs/INTEGRATION_GUIDE.md) for what is standalone, what exists only in the unified build, the validation results by stage, and the known limitations.
+
 ## Final delivery status
 
 | Item | Status |

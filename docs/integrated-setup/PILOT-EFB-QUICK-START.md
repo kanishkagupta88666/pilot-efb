@@ -8,7 +8,7 @@ This runs Team A's United Document Library (admin portal) and Pilot EFB (pilot a
 | | Repository | Use |
 |---|---|---|
 | Team B | https://github.com/kanishkagupta88666/pilot-efb | `main`. Verified at `65eab9b93975a465f7d66d4667d67a62ee9ab958`; later `main` commits are fine |
-| Team A | https://github.com/manojkmohan5/Pilot-DMS (private; every Team B member has read access) | branch `add/fixes`, **pinned to commit `23e6090df07437d0ac878bf98a684ccc9afba016`** |
+| Team A | <Team A repository URL (private; ask Team A)> (private; every Team B member has read access) | branch `add/fixes`, **pinned to commit `23e6090df07437d0ac878bf98a684ccc9afba016`** |
 
 **Ports:**
 
@@ -100,7 +100,7 @@ cd ../frontend && npm ci && VITE_AUTH_MODE=api VITE_DATA_SOURCE=api npx vite bui
 
 ```sh
 EFB_REPO=~/pilot-efb-demo/pilot-efb; cd "$EFB_REPO/.."
-git clone -b add/fixes https://github.com/manojkmohan5/Pilot-DMS.git team-a-pilot-dms
+git clone -b add/fixes <Team A repository URL (private; ask Team A)> team-a-pilot-dms
 git -C team-a-pilot-dms checkout --detach 23e6090df07437d0ac878bf98a684ccc9afba016
 mkdir -p team-a-local/secrets && chmod 700 team-a-local team-a-local/secrets
 ```

@@ -140,7 +140,7 @@ Don't run `brew services start postgresql@17`. This guide runs PostgreSQL by han
 | Repository | URL | Use | Visibility |
 |---|---|---|---|
 | Team B, Pilot EFB | https://github.com/kanishkagupta88666/pilot-efb.git | `main` at **`65eab9b93975a465f7d66d4667d67a62ee9ab958`** | **Public** [Verified] |
-| Team A, United Document Library | https://github.com/manojkmohan5/Pilot-DMS.git | commit **`23e6090df07437d0ac878bf98a684ccc9afba016`** (branch `add/fixes`) | **Private**. Every Team B member has read access; cloning needs a GitHub sign-in on your Mac |
+| Team A, United Document Library | <Team A repository URL (private; ask Team A)> | commit **`23e6090df07437d0ac878bf98a684ccc9afba016`** (branch `add/fixes`) | **Private**. Every Team B member has read access; cloning needs a GitHub sign-in on your Mac |
 
 > **Sign in to GitHub before cloning Team A** (`gh auth login`, or a personal access token used as the password). "Repository not found" means your Mac isn't signed in to the GitHub account that has access.
 >
@@ -157,7 +157,7 @@ mkdir -p ~/pilot-efb-demo && cd ~/pilot-efb-demo
 git clone https://github.com/kanishkagupta88666/pilot-efb.git pilot-efb
 git -C pilot-efb rev-parse HEAD             # expect 65eab9b93975a465f7d66d4667d67a62ee9ab958 (or later, if main has moved)
 
-git clone -b add/fixes https://github.com/manojkmohan5/Pilot-DMS.git team-a-pilot-dms
+git clone -b add/fixes <Team A repository URL (private; ask Team A)> team-a-pilot-dms
 git -C team-a-pilot-dms checkout --detach 23e6090df07437d0ac878bf98a684ccc9afba016
 git -C team-a-pilot-dms rev-parse --short=7 HEAD # expect 23e6090
 
