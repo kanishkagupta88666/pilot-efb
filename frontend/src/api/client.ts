@@ -48,7 +48,9 @@ export interface ApiClientError {
 }
 
 export type ApiResult<T> =
-  | { ok: true; data: T }
+  // fromDevice: the library was read from the copy saved on this device, not from the server (see runSync in
+  // offline/offlinePackages.ts, which must not remove saved revisions on its authority).
+  | { ok: true; data: T; fromDevice?: true }
   | { ok: false; error: ApiClientError };
 
 type ShapeGuard<T> = (value: unknown) => value is T;
@@ -474,7 +476,7 @@ async function request<T>(
   if (!write && path === LIBRARY_PATH) {
     if (fromDevice) {
       // Saved library: work out current and upcoming from the saved dates.
-      return { ok: true, data: withStatusesFor(payload as DocumentLibraryResponse) as T };
+      return { ok: true, data: withStatusesFor(payload as DocumentLibraryResponse) as T, fromDevice: true };
     }
     // Keep the newest library, so it opens offline.
     try {

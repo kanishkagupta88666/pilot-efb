@@ -7,6 +7,16 @@ export const SESSION_KEY = "efb.auth.session.v1";
 export const heading = (page: Page) => page.locator("h1").first();
 export const savedPanel = (page: Page) => page.getByRole("region", { name: "Saved on this iPad" });
 
+/**
+ * The day the test server pins for revision status (backend/config/settings_e2e.py, EFB_FIXED_TODAY). The browser
+ * clock is set to noon in America/Chicago on that day, so the app and the server agree whatever the calendar says.
+ * Call it only in a test whose outcome depends on the revision day: freezing the clock changes note timestamps.
+ */
+const SERVER_DAY = process.env.EFB_FIXED_TODAY ?? "2026-11-29";
+export async function pinBrowserDay(page: Page) {
+  await page.context().clock.setFixedTime(new Date(`${SERVER_DAY}T18:00:00Z`));
+}
+
 /** Sign in through the sign-in page, as a pilot would. */
 export async function signIn(page: Page, employeeId: string) {
   await page.goto("/sign-in");

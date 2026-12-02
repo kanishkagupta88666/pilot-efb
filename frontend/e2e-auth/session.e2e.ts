@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { API, SESSION_KEY, saveEverything, savedPackageKeys, signIn } from "./helpers";
+import { API, SESSION_KEY, pinBrowserDay, saveEverything, savedPackageKeys, signIn } from "./helpers";
 
 test("the session survives a reload and an app restart", async ({ context, page }) => {
   await signIn(page, "P-100");
@@ -18,6 +18,7 @@ test("when the session expires in flight, saved manuals stay readable offline an
   request,
 }) => {
   test.setTimeout(300_000);
+  await pinBrowserDay(page); // the test server pins 2026-11-29; the device clock must not move the saved revisions
   await signIn(page, "P-100");
   await saveEverything(page);
   expect(await savedPackageKeys(page)).toContain("FM-S100@2");

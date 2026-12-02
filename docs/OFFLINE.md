@@ -36,7 +36,7 @@ The database went from version 3 to version 4. The upgrade only adds the three n
 3. **Network first for the library.** The library and revision status are always asked of the server first. The saved copy is used only when the network fails or the server is down (HTTP 502, 503 or 504).
 4. **Status offline uses the server's clock rule.** It is worked out from the saved effective dates and today's date in America/Chicago (Team A specification v1.0), the same rule as `backend/documents/revision_status.py`. A saved upcoming revision that reaches its effective date while offline becomes current, and the one it replaces is labelled superseded.
 5. **No half-saved revisions.** A revision is downloaded in full, then written in one IndexedDB transaction. If the download fails or the app closes, nothing changes, and the pilot keeps the revision already on the device.
-6. **Removal waits for the server.** Old revisions are removed only after the server's library has been read and the new revisions are saved, never from the device's clock alone.
+6. **Removal waits for the server.** Old revisions are removed only after the server's library has been read and the new revisions are saved, never from the device's clock alone. A library read from the device copy (the server refused the session with HTTP 401, was down, or could not be reached) is flagged `fromDevice` by the API client and decides nothing: the sync saves nothing and removes nothing. Only a library the authenticated server returned can supersede and remove a saved revision. Regression tests: `src/offline/syncPruning.test.ts`.
 7. **Updates are automatic.** The app checks at start-up, on reconnect, when it returns to the foreground and every 15 minutes. It downloads what is missing, removes what is no longer listed and refreshes the search index. The pilot can turn automatic saving off and use **Save now** instead.
 
 ## Parts
@@ -116,3 +116,11 @@ To try it by hand: run the backend, then `npx vite build && npx vite preview` in
 - **Storage.** The sample library is about 21.5 MB on the device (8 revisions, 4 of them full-size FM-S100 revisions with 1,080-page PDFs). The panel shows usage and the browser's quota.
 - **Safari clearing data.** Safari can delete a website's saved data after about seven days without use. Apps added to the Home Screen are exempt. The panel reminds iPad users to install the app, and the app asks the browser to keep its storage (`navigator.storage.persist()`). Both still need testing on a real iPad.
 - **Pinch to zoom** and the 44-point touch targets on the PDF controls.
+
+## Defect corrected on 2 December 2026: removal on the device clock
+
+When FM-S100 Rev 3 took effect (2026-12-01), a pilot whose session had expired lost the saved Rev 2. The 401 made the app read the library from the device copy, with statuses recomputed from the device clock (Rev 3 current, Rev 2 superseded), and the sync treated that copy as the server's answer and removed Rev 2. This broke rule 6. The signed-in browser test `session.e2e.ts` exposed it because the test server pins its own day (2026-11-29) while the browser clock was real.
+
+Correction: `getDocumentLibraryFromApi` marks a library read from the device (`fromDevice`), and `syncOfflineLibrary` ignores such a library like a failed request. The browser test now sets the browser clock to the server's pinned day (`pinBrowserDay`); the application fix makes the test pass even without it.
+
+Remaining limitation: statuses shown while offline are still worked out from the device clock (rule 4), so a wrong device clock can mislabel a revision as current or superseded on screen. It no longer removes anything.

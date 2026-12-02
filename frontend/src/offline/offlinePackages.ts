@@ -20,8 +20,9 @@
  *   An interrupted download leaves nothing half-saved, and the pilot keeps
  *   reading the revision already on the device until the new one is ready.
  * - Removal of old revisions happens only when the server's library has been
- *   read, never from the device's own clock alone: while offline a superseded
- *   revision stays readable and is only labelled superseded.
+ *   read, never from the device's own clock alone: while offline, or when the
+ *   server refuses the session, a superseded revision stays readable and is
+ *   only labelled superseded.
  */
 import { getDocumentLibraryFromApi, getSearchIndexFromApi } from "../api/client";
 import { authHeaders } from "../auth/runtime";
@@ -310,7 +311,9 @@ async function runSync({ force = false }: { force?: boolean }): Promise<void> {
   }
   publish({ activity: { kind: "checking" } });
   const library = await getDocumentLibraryFromApi();
-  if (!library.ok || library.data === undefined) {
+  // A library read from the copy on the device (the server refused the session, was down or could not be
+  // reached) has statuses worked out from the device clock. It must never decide what to save or remove.
+  if (!library.ok || library.data === undefined || library.fromDevice) {
     publish({ activity: { kind: "idle" } });
     await refreshPackages();
     return;
@@ -372,19 +375,22 @@ async function runSync({ force = false }: { force?: boolean }): Promise<void> {
 
 let started = false;
 
-/** Check for new revisions at start-up, on reconnect, on return to the app and every 15 minutes. */
+/** Check for new revisions at start-up, on sign-in, on reconnect, on return to the app and every 15 minutes. */
 export function startOfflineSync(): () => void {
   if (started || typeof window === "undefined") return () => undefined;
   started = true;
   const sync = () => void syncOfflineLibrary();
   const onVisible = () => document.visibilityState === "visible" && sync();
   window.addEventListener("online", sync);
+  // Sign-in (auth/session.ts) has already cleared another account's copies; save this account's now.
+  window.addEventListener("efb-signed-in", sync);
   document.addEventListener("visibilitychange", onVisible);
   const timer = window.setInterval(sync, 15 * 60_000);
   void refreshPackages().then(sync);
   return () => {
     started = false;
     window.removeEventListener("online", sync);
+    window.removeEventListener("efb-signed-in", sync);
     document.removeEventListener("visibilitychange", onVisible);
     window.clearInterval(timer);
   };
